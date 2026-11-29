@@ -42,6 +42,8 @@ public sealed class FileBinaryStore : IBinaryStore
 
     public Task<bool> DeleteAsync(string name, CancellationToken cancellationToken = default) => FileOps.DeleteAsync(PathFor(name));
 
+    public Task<bool> ExistsAsync(string name, CancellationToken cancellationToken = default) => Task.FromResult(File.Exists(PathFor(name)));
+
     public async IAsyncEnumerable<(string Name, DateTimeOffset LastModified)> ListNamesWithModifiedAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         if (Directory.Exists(_folder))

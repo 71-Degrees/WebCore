@@ -92,6 +92,7 @@ public class BlobJsonStore : IDocumentStore, IBinaryStore
         }
     }
 
+    // Both stores' "is it there?" (IDocumentStore and IBinaryStore name the same blob): a properties request, no content downloaded.
     public async Task<bool> ExistsAsync(string name, CancellationToken cancellationToken = default)
     {
         var response = await _container.GetBlobClient(name).ExistsAsync(cancellationToken).ConfigureAwait(false);
