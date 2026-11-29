@@ -46,6 +46,10 @@ profile to decide who can do what.
 Configuration keys (unchanged from the apps): `Auth:AdminEmails` (comma-separated; a CONFIRMED address there is promoted to admin at sign-in),
 `AccountEmail:SendInDevelopment`, `AccountEmail:MaxPerClientPerHour` / `MaxPerHour` / `MaxPerDay`. In Development codes are shown on screen, not emailed.
 
+**No mail provider = no code forms.** Outside Development, with `EmailDeliveryConfigured` false, every emailed-code feature (sign-in by code, password reset,
+email confirmation) answers `Unavailable`. Pages ask `AccountEmailService.CodesAvailable` and hide those forms (say what to do instead), and the app lists
+"emailed codes" in its `/version` `off` list so every `verify` warns (deploy.md).
+
 ## Roles are strings
 
 The owner's decision (2026-11-15): WebCore stores the role as a name, and each app keeps its own enum for its list. `AccountRoles.Names` is in the enum's

@@ -181,6 +181,11 @@ public sealed class AccountEmailService : IDisposable
         _dailyCap = new SlidingWindowRateLimiter(options.MaxPerDay, TimeSpan.FromDays(1));
     }
 
+    /// <summary>True when a code can reach the person: email delivery is configured, or (local development) the code is shown on screen. False means every
+    /// emailed-code feature (sign-in by code, password reset, email confirmation) answers <see cref="EmailRequestStatus.Unavailable"/>, so pages must not offer
+    /// them: a visitor would fill in the form and get nothing.</summary>
+    public bool CodesAvailable => _deliveryConfigured || _exposeCode;
+
     public static string? NormalizeEmail(string? raw)
     {
         var trimmed = raw?.Trim();
@@ -295,7 +300,7 @@ public sealed class AccountEmailService : IDisposable
     // registered, and it gets the same answer. Nothing is sent and the mail ceilings are not spent.
     private EmailRequestResult UnknownAddressReset(string email, string clientKey)
     {
-        if (!_deliveryConfigured && !_exposeCode)
+        if (!CodesAvailable)
         {
             return new EmailRequestResult(EmailRequestStatus.Unavailable);
         }
@@ -458,7 +463,7 @@ public sealed class AccountEmailService : IDisposable
 
     private async Task<EmailRequestResult> SendCodeAsync(string pendingKey, string email, string what, string label, string clientKey, CancellationToken cancellationToken)
     {
-        if (!_deliveryConfigured && !_exposeCode)
+        if (!CodesAvailable)
         {
             return new EmailRequestResult(EmailRequestStatus.Unavailable);
         }

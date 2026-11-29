@@ -307,6 +307,13 @@ public class AccountEmailServiceTests : IDisposable
         Assert.Equal(CodeCheckStatus.Confirmed, (await dev.ConfirmSignInAsync("sam@example.com", "browser-1", shown.DevCode)).Status);
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public void CodesAvailable_OnlyWhenACodeCanReachThePerson(bool delivery, bool exposeCode, bool available) =>
+        Assert.Equal(available, Service(delivery, exposeCode).CodesAvailable);
+
     [Fact]
     public async Task ConcurrentConfirmations_OfOneEmail_MakeExactlyOneAccount()
     {

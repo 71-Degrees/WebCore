@@ -33,6 +33,7 @@ internal static class VerifyCommands
         var home = await context.GetAsync("/");
         var live = await context.GetAsync(DeployTool.Config.Endpoints.Version);
         var outcomes = new List<VerifyOutcome> { CheckVersion(live.Status, live.Body, expected) };
+        outcomes.AddRange(SwitchedOff(live.Body));
         outcomes.AddRange(await GenericChecks.RunAsync(context, settings));
         foreach (var check in options.Extensions.VerifyChecks)
         {
@@ -143,6 +144,31 @@ internal static class VerifyCommands
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return null;
+        }
+    }
+
+    /// <summary>One warning per entry in the version endpoint's <c>off</c> list: a feature the site has switched itself off because its configuration is
+    /// missing (for example emailed codes with no mail provider). Unconfigured is safely off, but it must be seen at every deploy, not found by a visitor.</summary>
+    internal static IReadOnlyList<VerifyOutcome> SwitchedOff(string versionBody)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(versionBody);
+            if (!doc.RootElement.TryGetProperty("off", out var off) || off.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            return off.EnumerateArray()
+                .Select(entry => entry.GetString())
+                .Where(text => !string.IsNullOrWhiteSpace(text))
+                .Select(text => new VerifyOutcome(VerifyResult.Warn, "switched off (configuration missing)", text!))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // The build-version check already fails on an unreadable version answer; nothing more to say here.
+            return [];
         }
     }
 

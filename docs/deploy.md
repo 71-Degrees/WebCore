@@ -70,7 +70,8 @@ The console page can only ask for a button by its id, so what a browser tab can 
 
 ## What the app must provide
 
-- `GET /version` returning `{ "version": "..." }` (the build's commit), and `GET /healthz`.
+- `GET /version` returning `{ "version": "..." }` (the build's commit), and `GET /healthz`. Optionally `startedAt`, and `off`: a list of features the site
+  switched off because their configuration is missing (`["emailed codes: set Email:AzureConnectionString and Email:FromEmail"]`); `verify` warns once per entry.
 - Optionally `GET /api/admin/status` (API-key protected) returning `{ version, environment, startedAt, games: [ { sessionCode, quizTitle, phase, players, isTest } ] }` so deploys never restart a server with people in a live session; an app with nothing live returns an empty list.
   `WebCore.Operations.ServerStatus` is that shape. Without the endpoint, deploys need `--no-status-check`.
 - Optionally the maintenance endpoint for `notice`.
