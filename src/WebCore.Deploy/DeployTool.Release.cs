@@ -219,7 +219,7 @@ internal static partial class DeployTool
     }
 
     private static Task<int> PushAsync((string Name, Target Target, Options Options) t, DeployState state, string zip, string version, bool isRollback) =>
-        QuietAroundAsync(t.Name, t.Target, t.Options, () => PushCoreAsync(t, state, zip, version, isRollback));
+        QuietAroundAsync(t.Name, t.Target, t.Options, () => JobsPausedAroundAsync(t, () => PushCoreAsync(t, state, zip, version, isRollback)));
 
     private static async Task<int> PushCoreAsync((string Name, Target Target, Options Options) t, DeployState state, string zip, string version, bool isRollback)
     {

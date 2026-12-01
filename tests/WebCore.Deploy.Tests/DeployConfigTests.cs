@@ -54,6 +54,16 @@ public sealed class DeployConfigTests : IDisposable
         Assert.Equal("dotnet run --project tools/Quality -- quick", DeployConfig.Load(_root).ChangedTests);
     }
 
+    [Fact]
+    public void TheJobPauseEndpointIsOffUnlessTheSettingsGiveOne()
+    {
+        Write("""{ "app": "Shop", "webProject": "src/Shop.Web" }""");
+        Assert.Equal(string.Empty, DeployConfig.Load(_root).Endpoints.JobPause);
+
+        Write("""{ "app": "Shop", "webProject": "src/Shop.Web", "endpoints": { "jobPause": "/x" } }""");
+        Assert.Equal("/x", DeployConfig.Load(_root).Endpoints.JobPause);
+    }
+
     [Theory]
     [InlineData(null, false, false, false)]          // no changed-tests command: every project, always
     [InlineData("quick", false, false, true)]        // the push check runs just the changed tests

@@ -10,10 +10,11 @@
 // Usage (from the app's repo root, "deploy" standing for: dotnet run --project tools/Deploy --):
 //   deploy status <stage|prod>
 //   deploy build
-//   deploy stage [--wait [minutes]] [--interrupt N] [--offline-page]   # build (or --zip) and deploy to staging
-//   deploy prod  [--wait [minutes]] [--interrupt N]                     # promote the build that is on staging
+//   deploy stage [--wait [minutes]] [--interrupt N] [--offline-page] [--no-job-pause]   # build (or --zip) and deploy to staging
+//   deploy prod  [--wait [minutes]] [--interrupt N] [--no-job-pause]                     # promote the build that is on staging
 //   (stage and prod read the App Service plan's CPU and memory before the upload and wait up to 3 minutes while the host is saturated; --no-load-check skips it)
-//   deploy rollback <stage|prod>
+//   (stage and prod pause the app's background jobs for the upload when deploy.json sets endpoints.jobPause; --no-job-pause leaves them running)
+//   deploy rollback <stage|prod> [--no-job-pause]
 //   deploy notice <stage|prod> --at "2026-10-03 22:00" [--duration 10] --message "..." [--notify] [--dry-run] [--test-to me@x.com]
 //   deploy notice-clear <stage|prod>
 //   deploy check [--tests-only] [--force]   # the tests + a compile of the web app (what the pre-push hook runs); skipped when the code is what was already checked (docs-only change, or a retry), --force runs it anyway

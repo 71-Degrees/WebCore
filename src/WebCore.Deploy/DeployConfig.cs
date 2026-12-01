@@ -21,6 +21,12 @@ public sealed class EndpointSettings
     public string Status { get; init; } = "/api/admin/status";
 
     public string Maintenance { get; init; } = "/api/admin/maintenance";
+
+    /// <summary>
+    /// The app's endpoint that pauses its background jobs for a deploy (POST with a body of <c>{"minutes": n}</c>) and resumes them (DELETE). Key-gated with the same X-Api-Key as the other admin
+    /// endpoints. Empty means the app has none, and the deploy skips the step.
+    /// </summary>
+    public string JobPause { get; init; } = string.Empty;
 }
 
 /// <summary>Where the public site's IndexNow key lives, so a production deploy can tell search engines what to re-crawl.</summary>

@@ -13,8 +13,8 @@ and a settings file, `deploy/deploy.json`. Run it from the app's repository root
 | Command | What it does |
 |---|---|
 | `status <stage\|prod>` | The running build, when it started, and whether anything live (a game, a session) would be interrupted by a restart |
-| `stage` / `prod` | `stage` builds (tests first) and deploys to staging; `prod` promotes exactly the build that is on staging. `--wait [minutes]` waits for live sessions to finish, `--interrupt N` deploys over N of them, `--offline-page` shows visitors a "being updated" page meanwhile, `--whatif` does everything but the upload |
-| `rollback <stage\|prod>` | Redeploys the previous build kept on this machine |
+| `stage` / `prod` | `stage` builds (tests first) and deploys to staging; `prod` promotes exactly the build that is on staging. `--wait [minutes]` waits for live sessions to finish, `--interrupt N` deploys over N of them, `--offline-page` shows visitors a "being updated" page meanwhile, `--no-job-pause` leaves the app's background jobs running during the push (see `endpoints.jobPause`), `--whatif` does everything but the upload |
+| `rollback <stage\|prod>` | Redeploys the previous build kept on this machine (`--no-job-pause` as for `stage`) |
 | `verify <stage\|prod>` | A read-only smoke test of a live site: version, configured pages, static pages, version stamps, closed pages, the app's own checks, errors since the deploy. It also runs after every deploy |
 | `perf <stage\|prod>` | Times the key pages, checks static-file caching, compares with the previous build. Also runs after every deploy |
 | `report prod` | Production telemetry per build (needs a Log Analytics workspace) |
@@ -75,6 +75,7 @@ The console page can only ask for a button by its id, so what a browser tab can 
 - Optionally `GET /api/admin/status` (API-key protected) returning `{ version, environment, startedAt, games: [ { sessionCode, quizTitle, phase, players, isTest } ] }` so deploys never restart a server with people in a live session; an app with nothing live returns an empty list.
   `WebCore.Operations.ServerStatus` is that shape. Without the endpoint, deploys need `--no-status-check`.
 - Optionally the maintenance endpoint for `notice`.
+- Optionally the job-pause endpoint named by `endpoints.jobPause` (empty by default, so the step is skipped): a POST with `{ "minutes": n }` pauses every pausable background job and is idempotent, and a DELETE resumes them. Both are key-gated like the other admin endpoints. The deploy pauses the jobs before the upload so a one-core host is quieter, and resumes them once the new build answers; the app should lift the pause by itself after `minutes` so a deploy that dies never leaves jobs off. `--no-job-pause` skips it for one run.
 - The API key in the environment variable each target's `keyEnv` names (user scope on Windows).
 
 ## Changing the engine
