@@ -189,6 +189,10 @@ public sealed class DeployConfig
     /// <summary>False for an app with no live sessions (no games, no calls): deploys then need no status endpoint and never wait for anyone.</summary>
     public bool LiveSessions { get; init; } = true;
 
+    /// <summary>File names in the publish output's root that are kept out of the zip and uploaded once, by content, to the App Service (a native library that never changes). The app must call
+    /// WebCore.Operations.SideLoadedNativeFiles.Enable() at startup. Empty for an app that ships everything in the zip.</summary>
+    public string[] SideFiles { get; init; } = Array.Empty<string>();
+
     public VerifySettings Verify { get; init; } = new();
 
     /// <summary>Quiets the "site is down" alert during deploys and setting changes. Off when absent.</summary>

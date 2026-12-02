@@ -229,6 +229,12 @@ internal static partial class DeployTool
             await HostLoadCheck.ReportAndSettleAsync(t.Target);
         }
 
+        // Exit codes: 4 upload failed, 5 the new build never answered, 6 the offline page could not be removed, 7 a side file could not be put on the server.
+        if (await EnsureSideFilesAsync(t, zip) is { } sideFailed)
+        {
+            return sideFailed;
+        }
+
         var clock = System.Diagnostics.Stopwatch.StartNew();
         if (await UploadAsync(t, zip, version) is { } failed)
         {
@@ -250,6 +256,7 @@ internal static partial class DeployTool
         }
 
         Console.WriteLine($"The new build answered {clock.Elapsed.TotalSeconds - uploadSeconds:F0} s after the upload finished ({clock.Elapsed.TotalSeconds:F0} s upload and restart in all).");
+        await RemoveStaleSideCopiesAsync(t, zip);
         state.Current[t.Name] = new DeployedBuild(version, zip, DateTimeOffset.UtcNow);
         SaveState(state);
         await AfterDeployAsync(t, version, isRollback);

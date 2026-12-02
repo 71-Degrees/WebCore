@@ -150,6 +150,7 @@ internal static partial class DeployTool
             symbols.Delete();
         }
 
+        KeepSideFilesOut(publishDir);
         File.Delete(zip);
         ZipFile.CreateFromDirectory(publishDir, zip);
         Directory.Delete(publishDir, recursive: true);

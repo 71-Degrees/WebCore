@@ -53,6 +53,7 @@ Only `app`, `webProject` and `targets` are required. Comments and trailing comma
   "perfPages": [ "/", "/healthz" ],
   "alertQuiet": { "targets": [ "prod" ], "rules": [ "alert-harbor-prod-down" ], "quietMinutes": 25, "settleMinutes": 11 },   // optional: no "site is down" email for a restart the tool caused
   "liveSessions": true,                     // false for an app with nothing live: no status endpoint needed, deploys never wait
+  "sideFiles": [ "libonnxruntime.so" ],     // optional: native files that never change, kept out of the zip (see below)
   "verify": {
     "pages": [ { "path": "/", "name": "home page", "contains": [ "Harbor" ] }, { "path": "/about" } ],
     "staticPages": [ "/", "/terms", "/privacy" ],       // must render with no live connection
@@ -77,6 +78,10 @@ The console page can only ask for a button by its id, so what a browser tab can 
 - Optionally the maintenance endpoint for `notice`.
 - Optionally the job-pause endpoint named by `endpoints.jobPause` (empty by default, so the step is skipped): a POST with `{ "minutes": n }` pauses every pausable background job and is idempotent, and a DELETE resumes them. Both are key-gated like the other admin endpoints. The deploy pauses the jobs before the upload so a one-core host is quieter, and resumes them once the new build answers; the app should lift the pause by itself after `minutes` so a deploy that dies never leaves jobs off. `--no-job-pause` skips it for one run.
 - The API key in the environment variable each target's `keyEnv` names (user scope on Windows).
+
+## Native files kept out of the zip
+
+`sideFiles` names files in the publish output that never change between builds (a 33 MB `libonnxruntime.so`). They are taken out of the zip and uploaded once, through Kudu, to `/home/site/native/<first 16 hex of their SHA-256>/`; the build carries a small `side-files.json` that tells the app where to load them from. A file is uploaded only when that exact file is not already there, and hash folders are never deleted, so rollback to an older build still finds its own copy. The app must call `WebCore.Operations.SideLoadedNativeFiles.Enable()` at startup, before the library is first used. The first deploy after turning this on removes the old copy from `site/wwwroot`, which would otherwise be found first. A failed upload stops the deploy with exit code 7.
 
 ## Changing the engine
 

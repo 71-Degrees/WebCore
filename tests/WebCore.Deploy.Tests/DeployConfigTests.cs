@@ -110,6 +110,16 @@ public sealed class DeployConfigTests : IDisposable
     }
 
     [Fact]
+    public void SideFilesAreEmptyUnlessTheSettingsNameThem()
+    {
+        Write("""{ "app": "Shop", "webProject": "src/Shop.Web" }""");
+        Assert.Empty(DeployConfig.Load(_root).SideFiles);
+
+        Write("""{ "app": "Shop", "webProject": "src/Shop.Web", "sideFiles": [ "libonnxruntime.so" ] }""");
+        Assert.Equal(new[] { "libonnxruntime.so" }, DeployConfig.Load(_root).SideFiles);
+    }
+
+    [Fact]
     public void WithNoFileTheMessageSaysWhereToPutOne()
     {
         var error = Assert.Throws<InvalidOperationException>(() => DeployConfig.Load(_root));
