@@ -70,12 +70,10 @@ public sealed class SpotifyCatalogClient : IAlbumMetadataSource, IDisposable
             : Task.FromResult(new MetadataResult<IReadOnlyList<MetadataAlbum>>(MetadataStatus.NotFound));
     }
 
-    public async Task<MetadataResult<IReadOnlyList<MetadataArtist>>> SearchArtistAsync(string name, CancellationToken cancellationToken = default)
+    public Task<MetadataResult<IReadOnlyList<MetadataArtist>>> SearchArtistAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(name);
-        var url = ApiUrl + "search?type=artist&limit=" + PageSize + "&offset=0&q=" + Uri.EscapeDataString(name);
-        var result = await GetAsync(url, ArtistPageIn, cancellationToken).ConfigureAwait(false);
-        return AsList(result);
+        return FirstSearchPageAsync("artist", name, ArtistPageIn, cancellationToken);
     }
 
     public async Task<MetadataResult<IReadOnlyList<MetadataAlbum>>> GetArtistAlbumsAsync(string artistId, CancellationToken cancellationToken = default)
@@ -105,11 +103,18 @@ public sealed class SpotifyCatalogClient : IAlbumMetadataSource, IDisposable
     }
 
     /// <summary>The first page of an album search for the text (Spotify's own search; not part of the shared metadata interface).</summary>
-    public async Task<MetadataResult<IReadOnlyList<MetadataAlbum>>> SearchAlbumsAsync(string query, CancellationToken cancellationToken = default)
+    public Task<MetadataResult<IReadOnlyList<MetadataAlbum>>> SearchAlbumsAsync(string query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var url = ApiUrl + "search?type=album&limit=" + PageSize + "&offset=0&q=" + Uri.EscapeDataString(query);
-        var result = await GetAsync(url, AlbumPageIn, cancellationToken).ConfigureAwait(false);
+        return FirstSearchPageAsync("album", query, AlbumPageIn, cancellationToken);
+    }
+
+    // The first page of one of Spotify's searches (type "artist" or "album"), as a list.
+    private async Task<MetadataResult<IReadOnlyList<T>>> FirstSearchPageAsync<T>(string type, string query, Func<JsonElement, Page<T>> parse, CancellationToken cancellationToken)
+        where T : class
+    {
+        var url = ApiUrl + "search?type=" + type + "&limit=" + PageSize + "&offset=0&q=" + Uri.EscapeDataString(query);
+        var result = await GetAsync(url, parse, cancellationToken).ConfigureAwait(false);
         return AsList(result);
     }
 
@@ -151,25 +156,16 @@ public sealed class SpotifyCatalogClient : IAlbumMetadataSource, IDisposable
         return await SendAsync(request, parse, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<MetadataResult<Page<T>>> SendAsync<T>(HttpRequestMessage request, Func<JsonElement, Page<T>> parse, CancellationToken cancellationToken) where T : class
-    {
-        try
-        {
-            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            return await ReadAsync(response, parse, cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogWarning(ex, "A Spotify call failed");
-            return new MetadataResult<Page<T>>(MetadataStatus.Failed);
-        }
-        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            // A timeout arrives as a cancellation while the caller is still live: Spotify is slow, so the caller is told to try later.
-            _logger.LogWarning(ex, "A Spotify call timed out; it is tried again later");
-            return new MetadataResult<Page<T>>(MetadataStatus.Busy);
-        }
-    }
+    private Task<MetadataResult<Page<T>>> SendAsync<T>(HttpRequestMessage request, Func<JsonElement, Page<T>> parse, CancellationToken cancellationToken) where T : class =>
+        MetadataCalls.GuardAsync(
+            async () =>
+            {
+                using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                return await ReadAsync(response, parse, cancellationToken).ConfigureAwait(false);
+            },
+            _logger,
+            "Spotify",
+            cancellationToken);
 
     private async Task<MetadataResult<Page<T>>> ReadAsync<T>(HttpResponseMessage response, Func<JsonElement, Page<T>> parse, CancellationToken cancellationToken) where T : class
     {

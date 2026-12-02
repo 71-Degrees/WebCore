@@ -83,8 +83,46 @@ public sealed class ITunesCatalogClient : IAlbumMetadataSource
     {
         ArgumentNullException.ThrowIfNull(artist);
         ArgumentNullException.ThrowIfNull(title);
-        return AlbumsAsync(SearchUrl + "term=" + Uri.EscapeDataString(artist + " " + title) + "&entity=album&limit=25", cancellationToken);
+        return AlbumsAsync(CombinedSearchUrl(artist, title), cancellationToken);
     }
+
+    /// <summary>The search URL for a two-box album search, or null when both boxes are empty. iTunes takes one attribute per call, so a lone artist searches the artist field (artistTerm), a lone title the album field (albumTerm), and both together the combined words, which the caller then narrows by artist.</summary>
+    public static string? FieldSearchUrl(string artist, string title)
+    {
+        ArgumentNullException.ThrowIfNull(artist);
+        ArgumentNullException.ThrowIfNull(title);
+        var artistTerm = artist.Trim();
+        var titleTerm = title.Trim();
+        if (artistTerm.Length == 0 && titleTerm.Length == 0)
+        {
+            return null;
+        }
+
+        if (titleTerm.Length == 0)
+        {
+            return SearchUrl + "term=" + Uri.EscapeDataString(artistTerm) + "&media=music&entity=album&attribute=artistTerm&limit=25";
+        }
+
+        if (artistTerm.Length == 0)
+        {
+            return SearchUrl + "term=" + Uri.EscapeDataString(titleTerm) + "&media=music&entity=album&attribute=albumTerm&limit=25";
+        }
+
+        return CombinedSearchUrl(artistTerm, titleTerm);
+    }
+
+    /// <summary>One album search from the two boxes (artist, title; either may be empty). NotFound without a call when both are empty.</summary>
+    public Task<MetadataResult<IReadOnlyList<MetadataAlbum>>> SearchAlbumsByFieldsAsync(string artist, string title, CancellationToken cancellationToken = default)
+    {
+        var url = FieldSearchUrl(artist, title);
+        return url is null
+            ? Task.FromResult(new MetadataResult<IReadOnlyList<MetadataAlbum>>(MetadataStatus.NotFound))
+            : AlbumsAsync(url, cancellationToken);
+    }
+
+    // The one URL for artist and title typed together; SearchAlbumsAsync and FieldSearchUrl both build it here.
+    private static string CombinedSearchUrl(string artist, string title) =>
+        SearchUrl + "term=" + Uri.EscapeDataString(artist + " " + title) + "&entity=album&limit=25";
 
     public Task<MetadataResult<IReadOnlyList<MetadataAlbum>>> GetArtistAlbumsAsync(string artistId, CancellationToken cancellationToken = default)
     {
@@ -133,34 +171,29 @@ public sealed class ITunesCatalogClient : IAlbumMetadataSource
 
         await PaceAsync(cancellationToken).ConfigureAwait(false);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        try
+        return await MetadataCalls.GuardAsync(() => SendAsync(request, cancellationToken), _logger, "iTunes", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<MetadataResult<IReadOnlyList<JsonElement>>> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
         {
-            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-            {
-                Hold();
-                _logger.LogWarning("iTunes answered {Status}; calls are held for {Seconds} s", (int)response.StatusCode, (int)BusyHold.TotalSeconds);
-                return new MetadataResult<IReadOnlyList<JsonElement>>(MetadataStatus.Busy);
-            }
-
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("iTunes answered {Status}", (int)response.StatusCode);
-                return new MetadataResult<IReadOnlyList<JsonElement>>(MetadataStatus.Failed);
-            }
-
-            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return new MetadataResult<IReadOnlyList<JsonElement>>(MetadataStatus.Ok, ResultsOf(body));
+            Hold();
+            _logger.LogWarning("iTunes answered {Status}; calls are held for {Seconds} s", (int)response.StatusCode, (int)BusyHold.TotalSeconds);
+            return new MetadataResult<IReadOnlyList<JsonElement>>(MetadataStatus.Busy);
         }
-        catch (HttpRequestException ex)
+
+        if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning(ex, "An iTunes call failed");
+            _logger.LogWarning("iTunes answered {Status}", (int)response.StatusCode);
             return new MetadataResult<IReadOnlyList<JsonElement>>(MetadataStatus.Failed);
         }
-        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+
+        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            _logger.LogWarning(ex, "An iTunes call timed out; it is tried again later");
-            return new MetadataResult<IReadOnlyList<JsonElement>>(MetadataStatus.Busy);
+            return new MetadataResult<IReadOnlyList<JsonElement>>(MetadataStatus.Ok, ResultsOf(body));
         }
         catch (JsonException ex)
         {
