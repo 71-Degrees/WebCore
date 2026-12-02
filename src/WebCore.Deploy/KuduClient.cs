@@ -21,6 +21,9 @@ internal sealed class KuduClient(string app, HttpClient http, string token)
 
     private readonly string _baseUrl = $"https://{app}.scm.azurewebsites.net/api/vfs/";
 
+    // Kudu's zip API is a separate base from the VFS one: a PUT here extracts a zip over a folder.
+    private readonly string _zipUrl = $"https://{app}.scm.azurewebsites.net/api/zip/";
+
     /// <summary>The size of a file on the server, or null when it is not there.</summary>
     public async Task<long?> SizeOfAsync(string homePath)
     {
@@ -55,6 +58,18 @@ internal sealed class KuduClient(string app, HttpClient http, string token)
         }
     }
 
+    /// <summary>Extracts a local zip over a folder on the server (homeFolder ends in '/', for example "site/wwwroot/"). Kudu's zip API overwrites what the zip holds and deletes nothing.</summary>
+    public async Task ExtractZipAsync(string homeFolder, string zipPath)
+    {
+        using var content = new StreamContent(File.OpenRead(zipPath));
+        using var request = Authorize(new HttpRequestMessage(HttpMethod.Put, _zipUrl + homeFolder) { Content = content });
+        using var response = await http.SendAsync(request);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"Extracting {zipPath} into {homeFolder} on the server failed: HTTP {(int)response.StatusCode}.");
+        }
+    }
+
     /// <summary>Deletes a file on the server. False when it was not there.</summary>
     public async Task<bool> DeleteIfPresentAsync(string homePath)
     {
@@ -83,7 +98,11 @@ internal sealed class KuduClient(string app, HttpClient http, string token)
 
     private HttpRequestMessage Request(HttpMethod method, string path, HttpContent? content = null)
     {
-        var request = new HttpRequestMessage(method, _baseUrl + path) { Content = content };
+        return Authorize(new HttpRequestMessage(method, _baseUrl + path) { Content = content });
+    }
+
+    private HttpRequestMessage Authorize(HttpRequestMessage request)
+    {
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return request;
     }

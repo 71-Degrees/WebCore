@@ -229,25 +229,24 @@ internal static partial class DeployTool
             await HostLoadCheck.ReportAndSettleAsync(t.Target);
         }
 
-        // Exit codes: 4 upload failed, 5 the new build never answered, 6 the offline page could not be removed, 7 a side file could not be put on the server.
+        // Exit codes: 4 upload failed, 5 the new build never answered, 6 the offline page could not be removed, 7 a side file could not be put on the server, 8 the quick check failed.
         if (await EnsureSideFilesAsync(t, zip) is { } sideFailed)
         {
             return sideFailed;
         }
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        if (await UploadAsync(t, zip, version) is { } failed)
-        {
-            return failed;
-        }
-
-        var uploadSeconds = clock.Elapsed.TotalSeconds;
-        Console.WriteLine($"Uploaded in {uploadSeconds:F0} s ({new FileInfo(zip).Length / 1048576.0:F1} MB). Waiting for the new build to answer...");
-        if (!await WaitForBuildAsync(t.Target, version))
+        var result = await UploadAndWaitAsync(t, state, zip, version);
+        if (result == 5)
         {
             Console.Error.WriteLine($"The new build did not report version {version} within 5 minutes. Check {t.Target.Url}{Config.Endpoints.Version} and the Azure log stream; 'rollback {t.Name}' restores the previous build.");
             await RestoreStagingAfterDeadBuildAsync(t, state, isRollback);
             return 5;
+        }
+
+        if (result is { } failed)
+        {
+            return failed;
         }
 
         if (state.Current.TryGetValue(t.Name, out var before) && before.Version != version)
@@ -255,12 +254,35 @@ internal static partial class DeployTool
             state.Previous[t.Name] = before;
         }
 
-        Console.WriteLine($"The new build answered {clock.Elapsed.TotalSeconds - uploadSeconds:F0} s after the upload finished ({clock.Elapsed.TotalSeconds:F0} s upload and restart in all).");
+        Console.WriteLine($"Upload and restart took {clock.Elapsed.TotalSeconds:F0} s in all.");
         await RemoveStaleSideCopiesAsync(t, zip);
         state.Current[t.Name] = new DeployedBuild(version, zip, DateTimeOffset.UtcNow);
         SaveState(state);
         await AfterDeployAsync(t, version, isRollback);
         return 0;
+    }
+
+    /// <summary>Puts the build on the server and waits for it to answer. A quick deploy tries the changed files first and falls back to the whole zip. Null when the new build answered; otherwise 4 (upload failed), 5 (it never answered) or 6 (the offline page could not be removed).</summary>
+    private static async Task<int?> UploadAndWaitAsync((string Name, Target Target, Options Options) t, DeployState state, string zip, string version)
+    {
+        if (await QuickDeltaAsync(t, state, zip) is { } deltaZip)
+        {
+            if (await PushDeltaAsync(t, deltaZip) && await WaitForBuildAsync(t.Target, version))
+            {
+                return null;
+            }
+
+            Console.WriteLine("Quick: the changed files did not bring the new build up, so the whole build goes now.");
+        }
+
+        var uploadClock = System.Diagnostics.Stopwatch.StartNew();
+        if (await UploadAsync(t, zip, version) is { } failed)
+        {
+            return failed;
+        }
+
+        Console.WriteLine($"Uploaded in {uploadClock.Elapsed.TotalSeconds:F0} s ({new FileInfo(zip).Length / 1048576.0:F1} MB). Waiting for the new build to answer...");
+        return await WaitForBuildAsync(t.Target, version) ? null : 5;
     }
 
     /// <summary>Staging only: a build that never answers leaves nobody to use the site, so the build that was running (still recorded as current, because the failed one was never saved) goes back at once. Production is never touched without a person.</summary>

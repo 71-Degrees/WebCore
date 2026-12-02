@@ -110,6 +110,16 @@ public sealed class DeployConfigTests : IDisposable
     }
 
     [Fact]
+    public void PreLaunchIsOffUnlessTheSettingsSayItIsOn()
+    {
+        Write("""{ "app": "Shop", "webProject": "src/Shop.Web" }""");
+        Assert.False(DeployConfig.Load(_root).PreLaunch);
+
+        Write("""{ "app": "Shop", "webProject": "src/Shop.Web", "preLaunch": true }""");
+        Assert.True(DeployConfig.Load(_root).PreLaunch);
+    }
+
+    [Fact]
     public void SideFilesAreEmptyUnlessTheSettingsNameThem()
     {
         Write("""{ "app": "Shop", "webProject": "src/Shop.Web" }""");

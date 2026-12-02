@@ -14,6 +14,7 @@
 //   deploy prod  [--wait [minutes]] [--interrupt N] [--no-job-pause]                     # promote the build that is on staging
 //   (stage and prod read the App Service plan's CPU and memory before the upload and wait up to 3 minutes while the host is saturated; --no-load-check skips it)
 //   (stage and prod pause the app's background jobs for the upload when deploy.json sets endpoints.jobPause; --no-job-pause leaves them running)
+//   deploy quick <stage|prod>    # before launch only ("preLaunch": true): build without tests, send only changed files, short check (no perf, no full verify)
 //   deploy rollback <stage|prod> [--no-job-pause]
 //   deploy notice <stage|prod> --at "2026-10-03 22:00" [--duration 10] --message "..." [--notify] [--dry-run] [--test-to me@x.com]
 //   deploy notice-clear <stage|prod>
@@ -92,6 +93,7 @@ internal static partial class DeployTool
         ["build"] = o => Task.FromResult(Build(o) is null ? 1 : 0),
         ["stage"] = o => DeployAsync("stage", o),
         ["prod"] = o => DeployAsync("prod", o),
+        ["quick"] = QuickDeployAsync,
         ["rollback"] = RollbackAsync,
         ["notice"] = NoticeAsync,
         ["notice-clear"] = NoticeClearAsync,

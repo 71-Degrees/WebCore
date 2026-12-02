@@ -25,6 +25,13 @@ internal sealed class Options
 
     public bool Flag(string name) => _args.Contains(name, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>A copy of these options with the given flags added, for a command that runs another one. A flag already present is not repeated; the words and values are kept.</summary>
+    public Options WithFlags(params string[] flags)
+    {
+        var added = flags.Where(f => !Flag(f)).Distinct(StringComparer.OrdinalIgnoreCase);
+        return new Options([.. _args, .. added], Extensions);
+    }
+
     public string? Value(string name)
     {
         var index = Array.FindIndex(_args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));

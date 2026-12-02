@@ -189,6 +189,10 @@ public sealed class DeployConfig
     /// <summary>False for an app with no live sessions (no games, no calls): deploys then need no status endpoint and never wait for anyone.</summary>
     public bool LiveSessions { get; init; } = true;
 
+    /// <summary>True while the app has no real users: allows the <c>quick</c> command (build without tests, send only the changed files, short check). Default false, so a live app can never be
+    /// deployed the quick way by accident. Turning it off is how an app goes live.</summary>
+    public bool PreLaunch { get; init; }
+
     /// <summary>File names in the publish output's root that are kept out of the zip and uploaded once, by content, to the App Service (a native library that never changes). The app must call
     /// WebCore.Operations.SideLoadedNativeFiles.Enable() at startup. Empty for an app that ships everything in the zip.</summary>
     public string[] SideFiles { get; init; } = Array.Empty<string>();

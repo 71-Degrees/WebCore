@@ -106,6 +106,32 @@ public sealed class KuduClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ExtractZipAsyncPutsTheZipToTheZipApiWithTheToken()
+    {
+        var zip = Path.Combine(_root, "delta.zip");
+        File.WriteAllBytes(zip, [1, 2, 3]);
+        var kudu = new FakeKudu(_ => Status(HttpStatusCode.OK));
+        using var http = new HttpClient(kudu);
+
+        await new KuduClient("shop", http, "tok").ExtractZipAsync("site/wwwroot/", zip);
+
+        Assert.Equal(new Sent("PUT", "https://shop.scm.azurewebsites.net/api/zip/site/wwwroot/", "Bearer tok", false), kudu.Seen.Single());
+    }
+
+    [Fact]
+    public async Task ExtractZipAsyncThrowsWhenKuduRefuses()
+    {
+        var zip = Path.Combine(_root, "delta.zip");
+        File.WriteAllBytes(zip, [1]);
+        var kudu = new FakeKudu(_ => Status(HttpStatusCode.InternalServerError));
+        using var http = new HttpClient(kudu);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new KuduClient("shop", http, "tok").ExtractZipAsync("site/wwwroot/", zip));
+
+        Assert.Contains("500", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task DeleteIfPresentAsyncIsFalseWhenTheFileIsNotThere()
     {
         var kudu = new FakeKudu(_ => Status(HttpStatusCode.NotFound));

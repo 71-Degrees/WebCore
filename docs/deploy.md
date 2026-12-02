@@ -14,6 +14,7 @@ and a settings file, `deploy/deploy.json`. Run it from the app's repository root
 |---|---|
 | `status <stage\|prod>` | The running build, when it started, and whether anything live (a game, a session) would be interrupted by a restart |
 | `stage` / `prod` | `stage` builds (tests first) and deploys to staging; `prod` promotes exactly the build that is on staging. `--wait [minutes]` waits for live sessions to finish, `--interrupt N` deploys over N of them, `--offline-page` shows visitors a "being updated" page meanwhile, `--no-job-pause` leaves the app's background jobs running during the push (see `endpoints.jobPause`), `--whatif` does everything but the upload |
+| `quick <stage\|prod>` | Before launch only (`"preLaunch": true`): builds without tests, sends only the files that changed, short check. See "Quick deploys before launch" |
 | `rollback <stage\|prod>` | Redeploys the previous build kept on this machine (`--no-job-pause` as for `stage`) |
 | `verify <stage\|prod>` | A read-only smoke test of a live site: version, configured pages, static pages, version stamps, closed pages, the app's own checks, errors since the deploy. It also runs after every deploy |
 | `perf <stage\|prod>` | Times the key pages, checks static-file caching, compares with the previous build. Also runs after every deploy |
@@ -53,6 +54,7 @@ Only `app`, `webProject` and `targets` are required. Comments and trailing comma
   "perfPages": [ "/", "/healthz" ],
   "alertQuiet": { "targets": [ "prod" ], "rules": [ "alert-harbor-prod-down" ], "quietMinutes": 25, "settleMinutes": 11 },   // optional: no "site is down" email for a restart the tool caused
   "liveSessions": true,                     // false for an app with nothing live: no status endpoint needed, deploys never wait
+  "preLaunch": true,                        // true while the app has no real users: allows the quick command; turn it off to go live
   "sideFiles": [ "libonnxruntime.so" ],     // optional: native files that never change, kept out of the zip (see below)
   "verify": {
     "pages": [ { "path": "/", "name": "home page", "contains": [ "Harbor" ] }, { "path": "/about" } ],
@@ -78,6 +80,12 @@ The console page can only ask for a button by its id, so what a browser tab can 
 - Optionally the maintenance endpoint for `notice`.
 - Optionally the job-pause endpoint named by `endpoints.jobPause` (empty by default, so the step is skipped): a POST with `{ "minutes": n }` pauses every pausable background job and is idempotent, and a DELETE resumes them. Both are key-gated like the other admin endpoints. The deploy pauses the jobs before the upload so a one-core host is quieter, and resumes them once the new build answers; the app should lift the pause by itself after `minutes` so a deploy that dies never leaves jobs off. `--no-job-pause` skips it for one run.
 - The API key in the environment variable each target's `keyEnv` names (user scope on Windows).
+
+## Quick deploys before launch
+
+`deploy quick <stage|prod>` is for an app with no real users yet (`"preLaunch": true`; it refuses otherwise). It skips what a deploy does for a live site: the tests at deploy time (the pre-push hook already ran them), the host-load wait, perf and the full verify. It builds the current commit (for prod too, not the staging build) and sends only the files that changed since the build the target runs, overlaid through Kudu's zip API, then restarts the app.
+Every case that is not safe falls back to the normal whole-zip push: no recorded build for the target, the recorded zip gone from disk, the live version not the recorded one, a file the new build removes (a changed-files push never deletes), a failed changed-files push or restart, or a build that does not answer after it. Rollback and promotion are unchanged, because the whole zip is still built and recorded.
+The end is a short check of `/healthz` and `/` (both must be 200). A failed check exits with code 8; the full check is `deploy verify <target>`. Turning `"preLaunch"` off is how an app goes live, after which `quick` is refused.
 
 ## Native files kept out of the zip
 
