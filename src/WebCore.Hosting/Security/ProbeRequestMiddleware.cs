@@ -7,7 +7,7 @@
 namespace WebCore.Hosting.Security;
 
 /// <summary>
-/// What an automated scanner asks for on any site it finds: WordPress and phpMyAdmin paths, PHP and ASP scripts, <c>.env</c> and <c>.git</c> files, path traversal. This site has none of them, so there is
+/// What an automated scanner asks for on any site it finds: WordPress and phpMyAdmin paths, PHP and ASP scripts, <c>.env</c> and <c>.git</c> files, path traversal, and the looping addresses a crawler makes from relative links. This site has none of them, so there is
 /// nothing to find - and without this, every one of those requests was answered by re-running the whole page pipeline to render the "not found" page. They now get a bare, empty 404 straight away.
 /// Real paths are never matched: the rules only recognise things this site does not have (and <c>/.well-known/</c>, which it may need, is explicitly allowed).
 /// </summary>
@@ -40,8 +40,15 @@ public static class ProbePaths
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         return ScriptAndSecretExtensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase))
             || segments.Any(s => s.StartsWith('.'))
-            || (segments.Length > 0 && IsScannerTarget(segments[0]));
+            || (segments.Length > 0 && IsScannerTarget(segments[0]))
+            || IsRelativeLinkLoop(segments);
     }
+
+    // A crawler that ignores <base href="/"> glues a relative link onto the page's own address and follows the result, again and again:
+    // /account/account/login, /_framework/js/_framework/js/avatar.js (10,500 such requests in two hours on Better Trivia, 2026-12-03).
+    // The tell is the first segment coming back later in the path. The first segment is a site folder or route name, never a value, so a real path does not repeat it.
+    private static bool IsRelativeLinkLoop(string[] segments) =>
+        segments.Length > 1 && segments.Skip(1).Contains(segments[0], StringComparer.OrdinalIgnoreCase);
 
     // Only the first segment is held against the scanner names: that is where a scanner asks for them (/wp-admin, /phpmyadmin, /vendor/...). Deeper segments are the site's own values -
     // a random game code such as PMAX7K, a slug, an id - and matching them 404'd a real page (about one game code in 32,768 starts with "PMA"; found 2026-11-05).

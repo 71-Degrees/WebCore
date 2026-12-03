@@ -27,4 +27,20 @@ public class ProbePathsTests
     [InlineData("/play/.git/config")]
     [InlineData("/assets/old.php")]
     public void AScannerNameFirst_ADotSegmentAnywhere_OrAScriptExtension_IsAProbe(string path) => Assert.True(ProbePaths.IsProbe(path));
+
+    [Theory]
+    [InlineData("/account/account/login")]
+    [InlineData("/_framework/js/_framework/js/avatar.js")]
+    [InlineData("/js/js/_framework/text-fit.js")]
+    [InlineData("/JS/lib/js/x.js")]
+    public void TheFirstSegmentComingBackLater_IsARelativeLinkLoop(string path) => Assert.True(ProbePaths.IsProbe(path));
+
+    [Theory]
+    [InlineData("/_framework/blazor.web.js")]
+    [InlineData("/js/avatar.js")]
+    [InlineData("/lib/leaflet/images/marker-icon.png")]
+    [InlineData("/account/login")]
+    [InlineData("/quizzes/edit/quizzes-of-the-week")]
+    [InlineData("/play")]
+    public void APathThatDoesNotRepeatItsFirstSegment_IsNotALoop(string path) => Assert.False(ProbePaths.IsProbe(path));
 }
