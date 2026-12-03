@@ -16,9 +16,11 @@ internal static partial class DeployTool
 {
     // ---- build -----------------------------------------------------------------------------------------------------------------------
 
-    private static string StateDir()
+    private static readonly Lazy<string> PreparedStateDir = new(() => DeployStateFolder.Prepare(Config.App));
+
+    internal static string StateDir()
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Config.App + "Deploy");
+        var dir = PreparedStateDir.Value;
         Directory.CreateDirectory(dir);
         return dir;
     }
@@ -26,7 +28,24 @@ internal static partial class DeployTool
     internal static DeployState LoadState()
     {
         var path = Path.Combine(StateDir(), "state.json");
-        return File.Exists(path) ? JsonSerializer.Deserialize<DeployState>(File.ReadAllText(path), Json) ?? new() : new();
+        var state = File.Exists(path) ? JsonSerializer.Deserialize<DeployState>(File.ReadAllText(path), Json) ?? new() : new();
+        return DeployStateFolder.Rebased(state, StateDir());
+    }
+
+    private static int ShowState()
+    {
+        var state = LoadState();
+        Console.WriteLine($"Deploy state for {Config.App}: {StateDir()}");
+        foreach (var (label, builds) in new[] { ("running", state.Current), ("previous", state.Previous) })
+        {
+            foreach (var (target, build) in builds)
+            {
+                var onDisk = File.Exists(build.Zip) ? "zip on disk" : "zip missing";
+                Console.WriteLine($"  {target,-6} {label,-8} {build.Version}  {build.At:yyyy-MM-dd HH:mm} UTC  ({onDisk})");
+            }
+        }
+
+        return 0;
     }
 
     private static void SaveState(DeployState state) => File.WriteAllText(Path.Combine(StateDir(), "state.json"), JsonSerializer.Serialize(state, Json));

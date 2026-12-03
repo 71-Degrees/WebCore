@@ -25,8 +25,22 @@ and a settings file, `deploy/deploy.json`. Run it from the app's repository root
 | `check [--tests-only]` | The tests, a compile of the web projects, the script checks and the code-smell ratchet: what the pre-push hook runs |
 | `install-hooks` | Installs that pre-push hook |
 | `notes`, `minify`, `build`, `backfill-tags` | Release notes from git, CSS/JS minification, a build without deploying, tagging old deploys |
+| `state` | Where this app's deploy state is kept, and the running and previous build it records for each target (offline, changes nothing) |
 
-State (the builds that went out, for promotion and rollback) is kept per app under `%LOCALAPPDATA%\<App>Deploy`.
+### The state folder
+
+State (the builds that went out, for promotion, rollback and the quick push; the perf history; the side-file cache) is kept per app in `C:\71Degrees\deploy-state\<App>`.
+Set `WEBCORE_DEPLOY_STATE` to use another root folder (on Linux or macOS the default is `~/.local/share/71Degrees/deploy-state`).
+
+It used to be `%LOCALAPPDATA%\<App>Deploy`, and that split in two (2026-12-02): a process started by a packaged (MSIX) app, such as a shell run by the
+Claude desktop app, has its AppData writes redirected to `%LOCALAPPDATA%\Packages\<package>\LocalCache\Local`, and inside the package that copy hides the
+real one. A deploy from one shell recorded a build the other never saw. AppData is the only place that is redirected, so state now lives outside it.
+
+The first time a version of the tool with this folder runs, it copies everything from the old folders (the real one and each package's redirected copy;
+where both hold the same file, the newer one wins) and writes `migrated-from.txt`, which stops it from ever copying again. The old folders are left as they
+were and can be deleted by hand once `state` shows the right builds. Run that first copy from a shell outside the Claude app (Windows Terminal, the
+PowerShell tool), because inside the package the real folder's newer files are hidden. Recorded zip paths are looked up in the state folder by file name,
+so the old absolute paths in `state.json` still find their zips.
 
 A production deploy is a release: it is tagged `release-yyyy-MM-dd-HHmm` in git, which groups the release notes. An app with only a `stage` target (a test site and no production yet) has its staging deploys tagged instead. A staging build that never answers is replaced by the one that was running; production is never changed without a person.
 

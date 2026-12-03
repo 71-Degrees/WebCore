@@ -90,6 +90,7 @@ internal static partial class DeployTool
     private static Dictionary<string, Func<Options, Task<int>>> Commands() => new()
     {
         ["status"] = o => StatusAsync(o.Target("status")),
+        ["state"] = _ => Task.FromResult(ShowState()),
         ["build"] = o => Task.FromResult(Build(o) is null ? 1 : 0),
         ["stage"] = o => DeployAsync("stage", o),
         ["prod"] = o => DeployAsync("prod", o),

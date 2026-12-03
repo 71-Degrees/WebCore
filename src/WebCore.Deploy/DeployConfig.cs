@@ -138,7 +138,7 @@ public sealed class DeployConfig
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
-    /// <summary>The app's name; also names the folder (under LocalApplicationData, <c>&lt;App&gt;Deploy</c>) where builds and deploy state are kept.</summary>
+    /// <summary>The app's name; also names the folder (<c>C:\71Degrees\deploy-state\&lt;App&gt;</c>, outside AppData) where builds and deploy state are kept.</summary>
     public string App { get; init; } = string.Empty;
 
     /// <summary>The web project's folder, relative to the repository root. It is published, and release-notes.json is written beside it.</summary>

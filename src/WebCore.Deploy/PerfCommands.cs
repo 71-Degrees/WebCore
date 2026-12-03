@@ -293,7 +293,7 @@ internal static class PerfCommands
         : maxAge is null || maxAge < TimeSpan.FromDays(7) ? "fonts are not kept for at least a week"
         : null;
 
-    private static string HistoryPath(string name) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DeployTool.Config.App + "Deploy", $"perf-{name}.json");
+    private static string HistoryPath(string name) => Path.Combine(DeployTool.StateDir(), $"perf-{name}.json");
 
     private static List<PerfRun> LoadHistory(string name)
     {
