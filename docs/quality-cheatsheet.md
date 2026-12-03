@@ -52,6 +52,11 @@ The limits: method 60 lines, 15 decision points, nesting 4, 7 parameters, file 7
 
 - Every script and stylesheet is referenced through `@Assets["..."]`, including `_content/<library>/...` files. A bare path is never fingerprinted and phones keep a stale copy.
 
+## Switching a capability off (not a tool rule: how the next reader stays right)
+
+- Switch off with a flag or by leaving it out of a list, never by deleting or commenting out code. One dated comment at that place says what is off and why.
+- In the same change, rename or rewrite every class name, summary and comment that still describes it as live. A name that promises a step the code no longer takes misleads every later reader, human or model.
+
 ## Before you hand work to a helper
 
 Paste this sheet's rules (or its path) into the brief. A helper does not read `CLAUDE.md`; it builds from habit, and the habit is what the gate catches.
