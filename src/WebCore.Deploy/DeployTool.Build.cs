@@ -113,10 +113,15 @@ internal static partial class DeployTool
         return built ? (zip, version) : null;
     }
 
-    /// <summary>A build must be of a commit whose tests pass, so the tests run first (--skip-tests overrides) and uncommitted changes under src/ stop it (--allow-dirty overrides).</summary>
+    /// <summary>A build must be of a commit whose tests pass, so the tests run first (--skip-tests overrides) and uncommitted changes under src/ stop it (--allow-dirty overrides).
+    /// Code the push gate already passed (GateSkip: pushed, or green on this machine) is not checked again (the owner, 2026-12-05: a deploy repeated the gate it had just passed).</summary>
     private static bool MayBuild(string root, Options options)
     {
-        if (!options.Flag("--skip-tests") && !RunChecks(root, includeWebBuild: false, forBuild: true))
+        if (!options.Flag("--skip-tests") && GateSkip.Reason(root) is { } passed)
+        {
+            Console.WriteLine($"Tests not repeated: {passed}.");
+        }
+        else if (!options.Flag("--skip-tests") && !RunChecks(root, includeWebBuild: false, forBuild: true))
         {
             Console.Error.WriteLine("Not building: the tests must pass first (--skip-tests to override, though you shouldn't).");
             return false;
