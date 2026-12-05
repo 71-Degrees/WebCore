@@ -89,10 +89,13 @@ internal static class GateSkip
     }
 
     // Untracked files are not in a push, so they do not count; a modified or staged file that is not documentation means the gate would be testing something HEAD does not hold.
+    // Restore noise is not a change: every restore rewrites packages.lock.json (line endings only on Windows), in the app and inside a submodule, and counting it meant the skip never happened
+    // (the owner, 2026-12-05). A submodule's moved pointer still counts (--ignore-submodules=dirty hides only edits inside it).
     private static bool HasUncommittedCodeChange(string root) =>
-        DeployTool.Run("git", "status --porcelain --untracked-files=no", root).Output
+        DeployTool.Run("git", "status --porcelain --untracked-files=no --ignore-submodules=dirty", root).Output
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Any(line => line.Length > 3 && !IsDocumentation(line[3..].Trim().Trim('"')));
+            .Select(line => line.Length > 3 ? line[3..].Trim().Trim('"') : string.Empty)
+            .Any(path => path.Length > 0 && !IsDocumentation(path) && !path.EndsWith("packages.lock.json", StringComparison.Ordinal));
 
     private static string[] Listing(string root, string rev) => DeployTool.Run("git", $"ls-tree -r {rev}", root).Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
