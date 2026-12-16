@@ -18,7 +18,14 @@ internal static partial class DeployTool
 
     private static async Task<int> DeployAsync(string name, Options options)
     {
-        var t = Resolve(options, name);
+        var requested = Resolve(options, name);
+        // Refused before the build, so an unconfirmed --no-slot costs no test run.
+        if (PreviewSlotTarget(requested) is null && LiveRefusal(requested, "--no-slot") is { } refusal)
+        {
+            return Fail(refusal);
+        }
+
+        var t = requested;
         var state = LoadState();
         var choice = await ChooseBuildAsync(name, options, state);
         if (choice.Failure is { } failed)
@@ -31,6 +38,8 @@ internal static partial class DeployTool
         {
             t = preview;
         }
+
+        PrintTargetBanner(requested, t);
 
         var (zip, version) = (choice.Zip, choice.Version);
         if (!File.Exists(zip))
@@ -114,6 +123,13 @@ internal static partial class DeployTool
             var status = await GetStatusAsync(t);
             if (status is null)
             {
+                // A slot that does not answer is fresh or crashed, so no game can be running on it.
+                if (t.Target.Slot is not null)
+                {
+                    Console.WriteLine($"The {t.Target.Slot} slot does not answer yet, so nobody is playing there.");
+                    return true;
+                }
+
                 if (!options.Flag("--no-status-check"))
                 {
                     Console.Error.WriteLine($"{t.Name} runs a build that predates the status endpoint, so live games can't be checked. If you know nobody is playing, pass --no-status-check.");
@@ -433,6 +449,13 @@ internal static partial class DeployTool
             return await RollbackBySwapAsync(t);
         }
 
+        // Reaching here with a previewSlot means --no-slot: the previous build goes straight to the live site.
+        if (LiveRefusal(t, "rollback --no-slot") is { } refusal)
+        {
+            return Fail(refusal);
+        }
+
+        PrintTargetBanner(t, t);
         var state = LoadState();
         if (!state.Previous.TryGetValue(t.Name, out var previous) || !File.Exists(previous.Zip))
         {

@@ -18,6 +18,7 @@
 //   deploy rollback <stage|prod> [--no-job-pause]
 //   deploy swap <prod>                                   # makes the build on the preview slot live (Azure slot swap); needs "previewSlot" in deploy.json
 //   (with "previewSlot" set, prod uploads to that slot so the build can be looked at first; rollback then swaps back; --no-slot uploads straight to the live site)
+//   (on a "previewSlot" target, deploy, swap and rollback first print a PREVIEW SLOT or LIVE SITE banner; swap, rollback and --no-slot refuse unless --live is given)
 //   deploy notice <stage|prod> --at "2026-10-03 22:00" [--duration 10] --message "..." [--notify] [--dry-run] [--test-to me@x.com]
 //   deploy notice-clear <stage|prod>
 //   deploy check [--tests-only] [--force]   # the tests + a compile of the web app (what the pre-push hook runs); skipped when the code is what was already checked (docs-only change, or a retry), --force runs it anyway

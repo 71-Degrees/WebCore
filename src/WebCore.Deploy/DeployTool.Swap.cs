@@ -19,6 +19,28 @@ internal static partial class DeployTool
     private static (string Name, Target Target, Options Options)? PreviewSlotTarget((string Name, Target Target, Options Options) t) =>
         string.IsNullOrWhiteSpace(t.Target.PreviewSlot) || t.Options.Flag("--no-slot") ? null : SlotTargetOf(t);
 
+    /// <summary>The flag that confirms a command on a preview-slot target may change the live site.</summary>
+    private const string LiveFlag = "--live";
+
+    /// <summary>Why a command would change the live site of a preview-slot target without <c>--live</c>, or null when it may run. The slot itself is never refused: a slot upload is safe by design.</summary>
+    internal static string? LiveRefusal((string Name, Target Target, Options Options) t, string action) =>
+        string.IsNullOrWhiteSpace(t.Target.PreviewSlot) || t.Options.Flag(LiveFlag)
+            ? null
+            : $"'{action}' changes the LIVE SITE ({t.Target.Url}). Run it only on the owner's word, and add {LiveFlag} to confirm.";
+
+    /// <summary>Says first which site a command on a preview-slot target touches, so the live site is never mistaken for the slot. Other targets print nothing.</summary>
+    private static void PrintTargetBanner((string Name, Target Target, Options Options) original, (string Name, Target Target, Options Options) actual)
+    {
+        if (string.IsNullOrWhiteSpace(original.Target.PreviewSlot))
+        {
+            return;
+        }
+
+        Console.WriteLine(actual.Target.Slot is { } slot
+            ? $"=== PREVIEW SLOT ({slot}) - the live site is untouched: {actual.Target.Url} ==="
+            : $"=== LIVE SITE: {actual.Target.Url} ===");
+    }
+
     private static Task<int> SwapCommandAsync(Options options) => SwapAsync(options.Target("swap"), isRollback: false);
 
     /// <summary>Makes the slot's build live: checks both builds, waits for a quiet site, swaps, reads the new build back, and records it.</summary>
@@ -29,6 +51,12 @@ internal static partial class DeployTool
             return Fail($"The '{t.Name}' target has no previewSlot in deploy/deploy.json, so there is no slot to swap.");
         }
 
+        if (LiveRefusal(t, isRollback ? "rollback" : "swap") is { } refusal)
+        {
+            return Fail(refusal);
+        }
+
+        PrintTargetBanner(t, t);
         var preview = SlotTargetOf(t);
         var slot = t.Target.PreviewSlot;
         var incoming = await GetVersionAsync(preview.Target.Url);
@@ -118,7 +146,7 @@ internal static partial class DeployTool
             return await SwapAsync(t, isRollback: true);
         }
 
-        return Fail($"The {slot} slot runs {slotVersion ?? "(unreachable)"}, not the previous live build {previous?.Version ?? "(none recorded)"}. Pass --no-slot to upload the previous build straight to the live site.");
+        return Fail($"The {slot} slot runs {slotVersion ?? "(unreachable)"}, not the previous live build {previous?.Version ?? "(none recorded)"}. Pass --no-slot --live to upload the previous build straight to the live site.");
     }
 
     /// <summary>The one status line for the preview slot: what it runs now, and where it is.</summary>

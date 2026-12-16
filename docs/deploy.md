@@ -108,8 +108,11 @@ A target may set `"previewSlot": "preview"` (an Azure deployment slot of the sam
 
 - `prod` uploads the build to that slot instead of the live site. Its address is `https://harbor-preview.azurewebsites.net`, and the deploy prints it. Look it over there, side by side with the live site.
 - `swap prod` makes the slot's build live (an Azure slot swap), reads the new build back, and records it. The build that was live moves into the slot.
-- `rollback prod` swaps back while the slot still holds the previous live build; otherwise it says why and stops. `--no-slot` on any of these (or on `prod`) goes straight to the live site, as before.
+- `rollback prod` swaps back while the slot still holds the previous live build; otherwise it says why and stops. `--no-slot` on any of these (or on `prod`) goes straight to the live site, as before, and now also needs `--live`.
 - `status prod` also prints one line for the slot.
+- Every deploy, swap and rollback on such a target first prints a banner naming the site it touches: `=== PREVIEW SLOT (preview) - the live site is untouched: ... ===` or `=== LIVE SITE: ... ===`.
+- `swap`, `rollback` and `--no-slot` change the live site, so they refuse unless `--live` is given. Add `--live` only on the owner's word. A slot upload needs no flag.
+- A slot that does not answer has no games on it, so a deploy to it does not wait for a quiet site.
 
 The slot's deploys are recorded under the name `prod-preview`, so a slot upload makes no release tag, no IndexNow submission and no change to the uptime-alert quiet window; those happen on `swap`. App Settings marked as deployment slot settings in Azure stay with their slot through a swap: that is how an app keeps its background jobs off on the preview slot while the live site runs them.
 
