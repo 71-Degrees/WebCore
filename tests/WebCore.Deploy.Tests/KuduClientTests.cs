@@ -51,7 +51,7 @@ public sealed class KuduClientTests : IDisposable
         var kudu = new FakeKudu(_ => Json("""[{"name":"libx.so","size":12,"mime":"application/octet-stream"},{"name":"other.so","size":3}]"""));
         using var http = new HttpClient(kudu);
 
-        var size = await new KuduClient("shop", http, "tok").SizeOfAsync("site/native/abc/libx.so");
+        var size = await new KuduClient("shop.scm.azurewebsites.net", http, "tok").SizeOfAsync("site/native/abc/libx.so");
 
         Assert.Equal(12, size);
         Assert.Equal(Base + "site/native/abc/", kudu.Seen.Single().Url);
@@ -63,7 +63,7 @@ public sealed class KuduClientTests : IDisposable
         var kudu = new FakeKudu(_ => Status(HttpStatusCode.NotFound));
         using var http = new HttpClient(kudu);
 
-        Assert.Null(await new KuduClient("shop", http, "tok").SizeOfAsync("site/native/abc/libx.so"));
+        Assert.Null(await new KuduClient("shop.scm.azurewebsites.net", http, "tok").SizeOfAsync("site/native/abc/libx.so"));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class KuduClientTests : IDisposable
         var kudu = new FakeKudu(_ => Status(HttpStatusCode.Created));
         using var http = new HttpClient(kudu);
 
-        await new KuduClient("shop", http, "tok").PutFileAsync("site/native/abc/libx.so", local);
+        await new KuduClient("shop.scm.azurewebsites.net", http, "tok").PutFileAsync("site/native/abc/libx.so", local);
 
         Assert.Collection(
             kudu.Seen,
@@ -100,7 +100,7 @@ public sealed class KuduClientTests : IDisposable
         var kudu = new FakeKudu(request => request.RequestUri!.AbsolutePath.EndsWith('/') ? Status(HttpStatusCode.Conflict) : Status(HttpStatusCode.OK));
         using var http = new HttpClient(kudu);
 
-        await new KuduClient("shop", http, "tok").PutFileAsync("site/native/abc/libx.so", local);
+        await new KuduClient("shop.scm.azurewebsites.net", http, "tok").PutFileAsync("site/native/abc/libx.so", local);
 
         Assert.Equal(2, kudu.Seen.Count);
     }
@@ -113,7 +113,7 @@ public sealed class KuduClientTests : IDisposable
         var kudu = new FakeKudu(_ => Status(HttpStatusCode.OK));
         using var http = new HttpClient(kudu);
 
-        await new KuduClient("shop", http, "tok").ExtractZipAsync("site/wwwroot/", zip);
+        await new KuduClient("shop.scm.azurewebsites.net", http, "tok").ExtractZipAsync("site/wwwroot/", zip);
 
         Assert.Equal(new Sent("PUT", "https://shop.scm.azurewebsites.net/api/zip/site/wwwroot/", "Bearer tok", false), kudu.Seen.Single());
     }
@@ -126,7 +126,7 @@ public sealed class KuduClientTests : IDisposable
         var kudu = new FakeKudu(_ => Status(HttpStatusCode.InternalServerError));
         using var http = new HttpClient(kudu);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new KuduClient("shop", http, "tok").ExtractZipAsync("site/wwwroot/", zip));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => new KuduClient("shop.scm.azurewebsites.net", http, "tok").ExtractZipAsync("site/wwwroot/", zip));
 
         Assert.Contains("500", error.Message, StringComparison.Ordinal);
     }
@@ -137,7 +137,7 @@ public sealed class KuduClientTests : IDisposable
         var kudu = new FakeKudu(_ => Status(HttpStatusCode.NotFound));
         using var http = new HttpClient(kudu);
 
-        Assert.False(await new KuduClient("shop", http, "tok").DeleteIfPresentAsync("site/wwwroot/libx.so"));
+        Assert.False(await new KuduClient("shop.scm.azurewebsites.net", http, "tok").DeleteIfPresentAsync("site/wwwroot/libx.so"));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class KuduClientTests : IDisposable
         var kudu = new FakeKudu(_ => Status(HttpStatusCode.OK));
         using var http = new HttpClient(kudu);
 
-        Assert.True(await new KuduClient("shop", http, "tok").DeleteIfPresentAsync("site/wwwroot/libx.so"));
+        Assert.True(await new KuduClient("shop.scm.azurewebsites.net", http, "tok").DeleteIfPresentAsync("site/wwwroot/libx.so"));
         Assert.Equal(new Sent("DELETE", Base + "site/wwwroot/libx.so", "Bearer tok", true), kudu.Seen.Single());
     }
 }

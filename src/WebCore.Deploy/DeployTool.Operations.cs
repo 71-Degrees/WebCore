@@ -329,7 +329,7 @@ internal static partial class DeployTool
     private static int BackfillTags(Options options)
     {
         var t = Resolve(options, "prod");
-        var (code, output) = Run("cmd", $"/c az webapp log deployment list --name {t.Target.App} --resource-group {t.Target.Group} --query \"[].received_time\" -o tsv");
+        var (code, output) = Run("cmd", $"/c az webapp log deployment list --name {t.Target.App} --resource-group {t.Target.Group}{t.Target.SlotArgument} --query \"[].received_time\" -o tsv");
         if (code != 0)
         {
             return Fail("az failed: " + output);

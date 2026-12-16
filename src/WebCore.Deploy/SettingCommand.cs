@@ -62,7 +62,7 @@ internal static partial class SettingCommand
 
     private static string? ReadValue(Target target, string name)
     {
-        var (code, output) = DeployTool.Run("cmd", $"/c az webapp config appsettings list --name {target.App} --resource-group {target.Group} --query \"[?name=='{name}'].value | [0]\" -o tsv");
+        var (code, output) = DeployTool.Run("cmd", $"/c az webapp config appsettings list --name {target.App} --resource-group {target.Group}{target.SlotArgument} --query \"[?name=='{name}'].value | [0]\" -o tsv");
         return code == 0 && !string.IsNullOrWhiteSpace(output) ? output.Trim() : null;
     }
 
@@ -95,7 +95,7 @@ internal static partial class SettingCommand
     private static async Task<int> ApplyAsync((string Name, Target Target, Options Options) t, string name, string value, Options options)
     {
         // -o none: the CLI's default output lists every setting value, secrets included.
-        var (code, output) = DeployTool.Run("cmd", $"/c az webapp config appsettings set --name {t.Target.App} --resource-group {t.Target.Group} --settings {name}={value} -o none");
+        var (code, output) = DeployTool.Run("cmd", $"/c az webapp config appsettings set --name {t.Target.App} --resource-group {t.Target.Group}{t.Target.SlotArgument} --settings {name}={value} -o none");
         if (code != 0)
         {
             return DeployTool.Fail("az could not change the setting: " + output.Trim());

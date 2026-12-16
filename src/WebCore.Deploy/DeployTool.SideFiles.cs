@@ -57,7 +57,7 @@ internal static partial class DeployTool
         var cacheDir = SideCacheDir();
         try
         {
-            var kudu = new KuduClient(t.Target.App, UploadHttp, AzureAccessToken());
+            var kudu = new KuduClient(t.Target.ScmHost, UploadHttp, AzureAccessToken());
             foreach (var file in files)
             {
                 if (!await EnsureSideFileAsync(kudu, file, SideFiles.CachePath(cacheDir, file)))
@@ -111,7 +111,7 @@ internal static partial class DeployTool
 
         try
         {
-            var kudu = new KuduClient(t.Target.App, UploadHttp, AzureAccessToken());
+            var kudu = new KuduClient(t.Target.ScmHost, UploadHttp, AzureAccessToken());
             foreach (var file in files)
             {
                 if (await kudu.DeleteIfPresentAsync("site/wwwroot/" + file.Name))

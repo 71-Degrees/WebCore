@@ -16,6 +16,8 @@
 //   (stage and prod pause the app's background jobs for the upload when deploy.json sets endpoints.jobPause; --no-job-pause leaves them running)
 //   deploy quick <stage|prod>    # before launch only ("preLaunch": true): build without tests, send only changed files, short check (no perf, no full verify)
 //   deploy rollback <stage|prod> [--no-job-pause]
+//   deploy swap <prod>                                   # makes the build on the preview slot live (Azure slot swap); needs "previewSlot" in deploy.json
+//   (with "previewSlot" set, prod uploads to that slot so the build can be looked at first; rollback then swaps back; --no-slot uploads straight to the live site)
 //   deploy notice <stage|prod> --at "2026-10-03 22:00" [--duration 10] --message "..." [--notify] [--dry-run] [--test-to me@x.com]
 //   deploy notice-clear <stage|prod>
 //   deploy check [--tests-only] [--force]   # the tests + a compile of the web app (what the pre-push hook runs); skipped when the code is what was already checked (docs-only change, or a retry), --force runs it anyway
@@ -96,6 +98,7 @@ internal static partial class DeployTool
         ["prod"] = o => DeployAsync("prod", o),
         ["quick"] = QuickDeployAsync,
         ["rollback"] = RollbackAsync,
+        ["swap"] = SwapCommandAsync,
         ["notice"] = NoticeAsync,
         ["notice-clear"] = NoticeClearAsync,
         ["notes"] = o => Task.FromResult(Notes(o)),

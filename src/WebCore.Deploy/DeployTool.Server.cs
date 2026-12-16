@@ -66,6 +66,13 @@ internal static partial class DeployTool
 
     private static async Task<int> StatusAsync((string Name, Target Target, Options Options) t)
     {
+        var code = await LiveStatusAsync(t);
+        await PrintPreviewSlotAsync(t);
+        return code;
+    }
+
+    private static async Task<int> LiveStatusAsync((string Name, Target Target, Options Options) t)
+    {
         if (!Config.LiveSessions)
         {
             Console.WriteLine($"{t.Name} ({t.Target.Url}): version {await GetVersionAsync(t.Target.Url) ?? "(unknown)"}.");

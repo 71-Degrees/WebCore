@@ -89,7 +89,7 @@ internal static class HostLoadCheck
 
     private static string? ReadPlanId(Target target)
     {
-        var (code, output) = DeployTool.Run("cmd", $"/c az webapp show --name {target.App} --resource-group {target.Group} --query serverFarmId -o tsv");
+        var (code, output) = DeployTool.Run("cmd", $"/c az webapp show --name {target.App} --resource-group {target.Group}{target.SlotArgument} --query serverFarmId -o tsv");
         var id = output.Trim();
         return code == 0 && id.StartsWith('/') ? id : null;
     }

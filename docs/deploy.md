@@ -15,7 +15,8 @@ and a settings file, `deploy/deploy.json`. Run it from the app's repository root
 | `status <stage\|prod>` | The running build, when it started, and whether anything live (a game, a session) would be interrupted by a restart |
 | `stage` / `prod` | `stage` builds (tests first) and deploys to staging; `prod` promotes exactly the build that is on staging. `--wait [minutes]` waits for live sessions to finish, `--interrupt N` deploys over N of them, `--offline-page` shows visitors a "being updated" page meanwhile, `--no-job-pause` leaves the app's background jobs running during the push (see `endpoints.jobPause`), `--whatif` does everything but the upload |
 | `quick <stage\|prod>` | Before launch only (`"preLaunch": true`): builds without tests, sends only the files that changed, short check. See "Quick deploys before launch" |
-| `rollback <stage\|prod>` | Redeploys the previous build kept on this machine (`--no-job-pause` as for `stage`) |
+| `rollback <stage\|prod>` | Redeploys the previous build kept on this machine (`--no-job-pause` as for `stage`). With a `previewSlot`, swaps back instead (see "Preview slot") |
+| `swap <prod>` | Makes the build on the preview slot live with an Azure slot swap (needs `previewSlot`; see "Preview slot") |
 | `verify <stage\|prod>` | A read-only smoke test of a live site: version, configured pages, static pages, version stamps, closed pages, the app's own checks, errors since the deploy. It also runs after every deploy |
 | `perf <stage\|prod>` | Times the key pages, checks static-file caching, compares with the previous build. Also runs after every deploy |
 | `report prod` | Production telemetry per build (needs a Log Analytics workspace) |
@@ -100,6 +101,17 @@ The console page can only ask for a button by its id, so what a browser tab can 
 `deploy quick <stage|prod>` is for an app with no real users yet (`"preLaunch": true`; it refuses otherwise). It skips what a deploy does for a live site: the tests at deploy time (the pre-push hook already ran them), the host-load wait, perf and the full verify. It builds the current commit (for prod too, not the staging build) and sends only the files that changed since the build the target runs, overlaid through Kudu's zip API, then restarts the app.
 Every case that is not safe falls back to the normal whole-zip push: no recorded build for the target, the recorded zip gone from disk, the live version not the recorded one, a file the new build removes (a changed-files push never deletes), a failed changed-files push or restart, or a build that does not answer after it. Rollback and promotion are unchanged, because the whole zip is still built and recorded.
 The end is a short check of `/healthz` and `/` (both must be 200). A failed check exits with code 8; the full check is `deploy verify <target>`. Turning `"preLaunch"` off is how an app goes live, after which `quick` is refused.
+
+## Preview slot
+
+A target may set `"previewSlot": "preview"` (an Azure deployment slot of the same app: the app `harbor` has the slot `preview`). Then:
+
+- `prod` uploads the build to that slot instead of the live site. Its address is `https://harbor-preview.azurewebsites.net`, and the deploy prints it. Look it over there, side by side with the live site.
+- `swap prod` makes the slot's build live (an Azure slot swap), reads the new build back, and records it. The build that was live moves into the slot.
+- `rollback prod` swaps back while the slot still holds the previous live build; otherwise it says why and stops. `--no-slot` on any of these (or on `prod`) goes straight to the live site, as before.
+- `status prod` also prints one line for the slot.
+
+The slot's deploys are recorded under the name `prod-preview`, so a slot upload makes no release tag, no IndexNow submission and no change to the uptime-alert quiet window; those happen on `swap`. App Settings marked as deployment slot settings in Azure stay with their slot through a swap: that is how an app keeps its background jobs off on the preview slot while the live site runs them.
 
 ## Native files kept out of the zip
 

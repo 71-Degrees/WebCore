@@ -13,16 +13,16 @@ namespace WebCore.Deploy;
 
 /// <summary>
 /// Reads and writes files under an App Service's home folder through Kudu's VFS API. Paths are relative to the home folder (<c>site/native/...</c>). The token
-/// goes only into the Authorization header: it is never written anywhere.
+/// goes only into the Authorization header: it is never written anywhere. <paramref name="scmHost"/> is the Kudu host (<c>app.scm.azurewebsites.net</c>, or the slot's).
 /// </summary>
-internal sealed class KuduClient(string app, HttpClient http, string token)
+internal sealed class KuduClient(string scmHost, HttpClient http, string token)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private readonly string _baseUrl = $"https://{app}.scm.azurewebsites.net/api/vfs/";
+    private readonly string _baseUrl = $"https://{scmHost}/api/vfs/";
 
     // Kudu's zip API is a separate base from the VFS one: a PUT here extracts a zip over a folder.
-    private readonly string _zipUrl = $"https://{app}.scm.azurewebsites.net/api/zip/";
+    private readonly string _zipUrl = $"https://{scmHost}/api/zip/";
 
     /// <summary>The size of a file on the server, or null when it is not there.</summary>
     public async Task<long?> SizeOfAsync(string homePath)

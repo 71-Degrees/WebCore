@@ -8,8 +8,21 @@ using System.Text.Json;
 
 namespace WebCore.Deploy;
 
-/// <summary>A deployment target: the Azure app, where it lives, its public address, the environment variable holding its API key, and (optionally) its Log Analytics workspace.</summary>
-public sealed record Target(string App, string Group, string Url, string KeyEnv, string? Workspace = null);
+/// <summary>
+/// A deployment target: the Azure app, where it lives, its public address, the environment variable holding its API key, and (optionally) its Log Analytics workspace.
+/// <c>PreviewSlot</c> (deploy.json "previewSlot") names the deployment slot that deploys go to first; <c>Slot</c> is set only on a derived target that addresses a slot (null is the production slot).
+/// </summary>
+public sealed record Target(string App, string Group, string Url, string KeyEnv, string? Workspace = null, string? PreviewSlot = null, string? Slot = null)
+{
+    /// <summary>The Kudu (SCM) host of this app, or of its slot: where the file API and the zip API live.</summary>
+    public string ScmHost => Slot is null ? $"{App}.scm.azurewebsites.net" : $"{App}-{Slot}.scm.azurewebsites.net";
+
+    /// <summary>The Azure CLI argument that addresses the slot, with its leading space; empty for the production slot.</summary>
+    public string SlotArgument => Slot is null ? string.Empty : $" --slot {Slot}";
+
+    /// <summary>This target addressed at its preview slot: the slot's own host name is its address, and the slot is no longer a preview of anything.</summary>
+    public Target PreviewTarget() => this with { Slot = PreviewSlot, PreviewSlot = null, Url = $"https://{App}-{PreviewSlot}.azurewebsites.net" };
+}
 
 /// <summary>The addresses of the app's own endpoints the deploy tool talks to.</summary>
 public sealed class EndpointSettings

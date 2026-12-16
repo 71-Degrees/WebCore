@@ -117,7 +117,7 @@ internal static partial class DeployTool
     {
         try
         {
-            var kudu = new KuduClient(t.Target.App, UploadHttp, AzureAccessToken());
+            var kudu = new KuduClient(t.Target.ScmHost, UploadHttp, AzureAccessToken());
             await kudu.ExtractZipAsync("site/wwwroot/", deltaZip);
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
@@ -127,7 +127,7 @@ internal static partial class DeployTool
         }
 
         // The zip API only writes files: the running process keeps the old ones loaded until it restarts.
-        var (code, output) = Run("cmd", $"/c az webapp restart --name {t.Target.App} --resource-group {t.Target.Group}");
+        var (code, output) = Run("cmd", $"/c az webapp restart --name {t.Target.App} --resource-group {t.Target.Group}{t.Target.SlotArgument}");
         if (code != 0)
         {
             Console.WriteLine("Quick: the restart after the changed-files push failed: " + output);

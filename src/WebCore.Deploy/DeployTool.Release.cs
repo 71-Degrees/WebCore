@@ -26,6 +26,12 @@ internal static partial class DeployTool
             return failed;
         }
 
+        // A target with a previewSlot ships to that slot first, so the new build can be looked at beside the live one before 'swap' (DeployTool.Swap.cs) makes it live.
+        if (PreviewSlotTarget(t) is { } preview)
+        {
+            t = preview;
+        }
+
         var (zip, version) = (choice.Zip, choice.Version);
         if (!File.Exists(zip))
         {
@@ -49,7 +55,13 @@ internal static partial class DeployTool
             return Fail($"The '{name}' target has no Azure app name yet - fill it in deploy/deploy.json.");
         }
 
-        return await PushAsync(t, state, zip, version, isRollback: false);
+        var result = await PushAsync(t, state, zip, version, isRollback: false);
+        if (result == 0 && t.Target.Slot is { } slot)
+        {
+            Console.WriteLine($"Build {version} is on the {slot} slot: {t.Target.Url}. Look it over, then 'swap {name}' makes it live.");
+        }
+
+        return result;
     }
 
     /// <summary>What a deploy will ship: a build file given on the command line, the build tested on staging (for production), or a fresh build. <see cref="Failure"/> is the exit code when none could be chosen.</summary>
@@ -205,7 +217,7 @@ internal static partial class DeployTool
     {
         for (var attempt = 1; attempt <= 4; attempt++)
         {
-            var (code, output) = Run("cmd", $"/c az rest --method delete --url https://{target.App}.scm.azurewebsites.net/api/vfs/site/wwwroot/app_offline.htm --resource https://management.azure.com/ --headers If-Match=*");
+            var (code, output) = Run("cmd", $"/c az rest --method delete --url https://{target.ScmHost}/api/vfs/site/wwwroot/app_offline.htm --resource https://management.azure.com/ --headers If-Match=*");
             // Not found means the deploy did not leave it behind: also fine.
             if (code == 0 || output.Contains("not found", StringComparison.OrdinalIgnoreCase))
             {
@@ -307,7 +319,7 @@ internal static partial class DeployTool
         var useOfflinePage = t.Options.Flag("--offline-page");
         var toUpload = useOfflinePage ? await WithOfflinePageAsync(zip, t) : zip;
         Console.WriteLine($"Deploying {version} to {t.Target.App}{(useOfflinePage ? " (visitors see the 'being updated' page meanwhile)" : string.Empty)}...");
-        var (code, output) = Run("cmd", $"/c az webapp deploy --name {t.Target.App} --resource-group {t.Target.Group} --src-path \"{toUpload}\" --type zip");
+        var (code, output) = Run("cmd", $"/c az webapp deploy --name {t.Target.App} --resource-group {t.Target.Group}{t.Target.SlotArgument} --src-path \"{toUpload}\" --type zip");
         if (useOfflinePage)
         {
             File.Delete(toUpload);
@@ -318,7 +330,7 @@ internal static partial class DeployTool
             Console.Error.WriteLine("az webapp deploy failed: " + output);
             if (useOfflinePage && !RemoveOfflinePage(t.Target))
             {
-                Console.Error.WriteLine($"WARNING: the 'being updated' page may still be up on {t.Target.Url}. Delete site/wwwroot/app_offline.htm in Kudu ({t.Target.App}.scm.azurewebsites.net) to bring the site back.");
+                Console.Error.WriteLine($"WARNING: the 'being updated' page may still be up on {t.Target.Url}. Delete site/wwwroot/app_offline.htm in Kudu ({t.Target.ScmHost}) to bring the site back.");
             }
 
             return 4;
@@ -326,7 +338,7 @@ internal static partial class DeployTool
 
         if (useOfflinePage && !RemoveOfflinePage(t.Target))
         {
-            Console.Error.WriteLine($"ERROR: the upload succeeded but the 'being updated' page could not be removed, so the site is still showing it. Delete site/wwwroot/app_offline.htm in Kudu ({t.Target.App}.scm.azurewebsites.net/DebugConsole) NOW.");
+            Console.Error.WriteLine($"ERROR: the upload succeeded but the 'being updated' page could not be removed, so the site is still showing it. Delete site/wwwroot/app_offline.htm in Kudu ({t.Target.ScmHost}/DebugConsole) NOW.");
             return 6;
         }
 
@@ -416,6 +428,11 @@ internal static partial class DeployTool
     private static async Task<int> RollbackAsync(Options options)
     {
         var t = Resolve(options, options.Target("rollback").Name);
+        if (!string.IsNullOrWhiteSpace(t.Target.PreviewSlot) && !options.Flag("--no-slot"))
+        {
+            return await RollbackBySwapAsync(t);
+        }
+
         var state = LoadState();
         if (!state.Previous.TryGetValue(t.Name, out var previous) || !File.Exists(previous.Zip))
         {
