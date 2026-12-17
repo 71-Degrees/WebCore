@@ -17,6 +17,9 @@ public sealed record Target(string App, string Group, string Url, string KeyEnv,
     /// <summary>The Kudu (SCM) host of this app, or of its slot: where the file API and the zip API live.</summary>
     public string ScmHost => Slot is null ? $"{App}.scm.azurewebsites.net" : $"{App}-{Slot}.scm.azurewebsites.net";
 
+    /// <summary>The role name App Service reports this target's telemetry under: the app's name, or the app's name and slot ("app-preview") for a slot.</summary>
+    public string TelemetryRole => Slot is null ? App : $"{App}-{Slot}";
+
     /// <summary>The Azure CLI argument that addresses the slot, with its leading space; empty for the production slot.</summary>
     public string SlotArgument => Slot is null ? string.Empty : $" --slot {Slot}";
 

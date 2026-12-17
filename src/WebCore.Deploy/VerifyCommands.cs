@@ -109,7 +109,7 @@ internal static class VerifyCommands
             : $"in the last {minutes} minutes";
         try
         {
-            var rows = PerfCommands.Query(target.Workspace, LoggedErrorsQuery(target.App, minutes, startedAt));
+            var rows = PerfCommands.Query(target.Workspace, LoggedErrorsQuery(target.TelemetryRole, minutes, startedAt));
             if (rows.Count == 0)
             {
                 return new(VerifyResult.Pass, "errors logged since deploy", $"none {window} (telemetry lags a few minutes - run verify again later to be sure)");
@@ -124,13 +124,13 @@ internal static class VerifyCommands
         }
     }
 
-    /// <summary>The Log Analytics query for the app's exceptions and error logs: the last <paramref name="minutes"/>, and none before <paramref name="startedAt"/> when known.</summary>
-    internal static string LoggedErrorsQuery(string app, int minutes, DateTimeOffset? startedAt)
+    /// <summary>The Log Analytics query for one telemetry role's exceptions and error logs (the app, or a slot's "app-slot"): the last <paramref name="minutes"/>, and none before <paramref name="startedAt"/> when known.</summary>
+    internal static string LoggedErrorsQuery(string role, int minutes, DateTimeOffset? startedAt)
     {
         var since = startedAt is { } start ? string.Create(CultureInfo.InvariantCulture, $" and TimeGenerated >= datetime({start.UtcDateTime:yyyy-MM-ddTHH:mm:ss.fffZ})") : string.Empty;
         return $"union (AppExceptions | project TimeGenerated, AppRoleName, Kind='exception', Message=strcat(ExceptionType, ': ', substring(OuterMessage, 0, 100))), " +
             $"(AppTraces | where SeverityLevel >= 3 | project TimeGenerated, AppRoleName, Kind='error log', Message=substring(Message, 0, 100)) " +
-            $"| where TimeGenerated > ago({minutes}m){since} and AppRoleName == '{app}' | summarize n=count() by Kind, Message | order by n desc | take 5";
+            $"| where TimeGenerated > ago({minutes}m){since} and AppRoleName == '{role}' | summarize n=count() by Kind, Message | order by n desc | take 5";
     }
 
     /// <summary>When the running process started, from the version endpoint's <c>startedAt</c>; null when it does not say.</summary>

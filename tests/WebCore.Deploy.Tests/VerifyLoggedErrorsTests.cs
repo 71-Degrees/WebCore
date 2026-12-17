@@ -36,6 +36,22 @@ public class VerifyLoggedErrorsTests
     }
 
     [Fact]
+    public void TelemetryRole_IsTheAppNameWhenNoSlot()
+    {
+        var target = new Target("app", "group", "https://app.example", "KEY");
+
+        Assert.Equal("app", target.TelemetryRole);
+    }
+
+    [Fact]
+    public void TelemetryRole_IsTheAppAndSlotForAPreviewTarget()
+    {
+        var target = new Target("app", "group", "https://app.example", "KEY", PreviewSlot: "preview").PreviewTarget();
+
+        Assert.Equal("app-preview", target.TelemetryRole);
+    }
+
+    [Fact]
     public void WithoutAStartTime_TheQueryKeepsTheMinutesWindowAlone()
     {
         var query = VerifyCommands.LoggedErrorsQuery("cratedigger", 30, null);
