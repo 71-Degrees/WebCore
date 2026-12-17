@@ -25,7 +25,7 @@ public abstract class DocumentRepository<T>(IDocumentStore store, string label, 
     public Task<T?> GetAsync(string id, CancellationToken cancellationToken = default) =>
         shape.LenientIds && !DocumentNames.IsValid(id)
             ? Task.FromResult<T?>(null)
-            : store.GetAsync<T>(DocumentNameFor(id), cancellationToken);
+            : VersionedWrites.GetAsync<T>(store, DocumentNameFor(id), cancellationToken);
 
     public async Task<T> SaveAsync(T document, CancellationToken cancellationToken = default)
     {
@@ -36,7 +36,8 @@ public abstract class DocumentRepository<T>(IDocumentStore store, string label, 
 
         shape.Stamp?.Invoke(document, (timeProvider ?? TimeProvider.System).GetUtcNow());
 
-        await store.SetAsync(DocumentNameFor(shape.IdOf(document)), document, cancellationToken).ConfigureAwait(false);
+        var id = shape.IdOf(document);
+        await VersionedWrites.SaveAsync(store, DocumentNameFor(id), document, new DocumentLabel(label, id), cancellationToken).ConfigureAwait(false);
         return document;
     }
 

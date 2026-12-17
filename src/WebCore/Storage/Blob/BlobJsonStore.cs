@@ -25,7 +25,7 @@ namespace WebCore.Storage.Blob;
 /// <c>SponsorLogoRepository</c>) against the same container, rather than duplicating the
 /// container-management/exists/delete plumbing in a second near-identical class.
 /// </summary>
-public class BlobJsonStore : IDocumentStore, IBinaryStore
+public class BlobJsonStore : IDocumentStore, IBinaryStore, IVersionedDocumentStore
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -75,20 +75,46 @@ public class BlobJsonStore : IDocumentStore, IBinaryStore
 
     public async Task<T?> GetAsync<T>(string name, CancellationToken cancellationToken = default)
     {
+        var read = await GetVersionedAsync<T>(name, cancellationToken).ConfigureAwait(false);
+        return read is null ? default : read.Value;
+    }
+
+    /// <summary>The document with the ETag it was read at, which a conditional write checks (see <see cref="TrySetIfVersionAsync{T}"/>).</summary>
+    public async Task<VersionedDocument<T>?> GetVersionedAsync<T>(string name, CancellationToken cancellationToken = default)
+    {
         var blob = _container.GetBlobClient(name);
         try
         {
             var response = await blob.DownloadContentAsync(cancellationToken).ConfigureAwait(false);
-            return response.Value.Content.ToObjectFromJson<T>(SerializerOptions);
+            var value = response.Value.Content.ToObjectFromJson<T>(SerializerOptions);
+            return value is null ? null : new VersionedDocument<T>(value, response.Value.Details.ETag.ToString());
         }
         catch (RequestFailedException ex) when (ex.Status == 404)
         {
-            return default;
+            return null;
         }
         catch (JsonException)
         {
             // Matches every local repo's "corrupt file -> treat as absent, don't throw" behavior.
-            return default;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Writes the value unconditionally when <paramref name="version"/> is null (as SetAsync does), otherwise only if the blob still has that ETag. A refused write
+    /// (412, or the blob is gone: 404) answers null and writes nothing.
+    /// </summary>
+    public async Task<string?> TrySetIfVersionAsync<T>(string name, T value, string? version, CancellationToken cancellationToken = default)
+    {
+        var conditions = version is null ? null : new BlobRequestConditions { IfMatch = new ETag(version) };
+        try
+        {
+            var response = await UploadBytesAsync(name, SerializeToBytes(value), conditions, cancellationToken).ConfigureAwait(false);
+            return response.Value.ETag.ToString();
+        }
+        catch (RequestFailedException ex) when (ex.Status is 404 or 412)
+        {
+            return null;
         }
     }
 
@@ -218,12 +244,16 @@ public class BlobJsonStore : IDocumentStore, IBinaryStore
         }
     }
 
-    public async Task SetBytesAsync(string name, byte[] bytes, CancellationToken cancellationToken = default)
+    public async Task SetBytesAsync(string name, byte[] bytes, CancellationToken cancellationToken = default) =>
+        await UploadBytesAsync(name, bytes, conditions: null, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>The one upload both plain and conditional writes go through; no conditions means overwrite, as SetBytesAsync always did.</summary>
+    private async Task<Response<BlobContentInfo>> UploadBytesAsync(string name, byte[] bytes, BlobRequestConditions? conditions, CancellationToken cancellationToken)
     {
         await EnsureContainerAsync(cancellationToken).ConfigureAwait(false);
         var blob = _container.GetBlobClient(name);
         using var stream = new MemoryStream(bytes);
-        await blob.UploadAsync(stream, overwrite: true, cancellationToken).ConfigureAwait(false);
+        return await blob.UploadAsync(stream, new BlobUploadOptions { Conditions = conditions }, cancellationToken).ConfigureAwait(false);
     }
 
     private static byte[] SerializeToBytes<T>(T value) =>

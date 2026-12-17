@@ -5,14 +5,16 @@
  */
 
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace WebCore.Storage;
 
 /// <summary>
 /// A folder of JSON files as an <see cref="IDocumentStore"/>. Writes go through a temp file and a move, so a save can never leave a half-written file behind, even when two saves race.
+/// A file's version is the hash of its bytes, so a conditional write compares what is on disk, not what was read.
 /// </summary>
-public sealed class FileDocumentStore : IDocumentStore
+public sealed class FileDocumentStore : IDocumentStore, IVersionedDocumentStore, IDisposable
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -24,6 +26,9 @@ public sealed class FileDocumentStore : IDocumentStore
     private const int WriteRetries = 8;
 
     private readonly object _moveLock = new();
+
+    // Serializes the conditional writes, so the compare of a version and the move that follows it cannot interleave with another conditional write.
+    private readonly SemaphoreSlim _versionGate = new(1, 1);
 
     public FileDocumentStore(string folder)
     {
@@ -61,9 +66,95 @@ public sealed class FileDocumentStore : IDocumentStore
     public Task<bool> ExistsAsync(string name, CancellationToken cancellationToken = default) =>
         Task.FromResult(File.Exists(PathFor(name)));
 
+    /// <summary>Releases the lock that orders conditional writes; the store is not used after this.</summary>
+    public void Dispose() => _versionGate.Dispose();
+
+    public async Task<VersionedDocument<T>?> GetVersionedAsync<T>(string name, CancellationToken cancellationToken = default)
+    {
+        var bytes = await ReadBytesAsync(name, cancellationToken).ConfigureAwait(false);
+        if (bytes is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(bytes) is { } value ? new VersionedDocument<T>(value, VersionOf(bytes)) : null;
+        }
+        catch (JsonException)
+        {
+            // Absent, as GetAsync treats a corrupt file: the caller cannot tell it from "never saved".
+            return null;
+        }
+    }
+
     public async Task SetAsync<T>(string name, T value, CancellationToken cancellationToken = default)
     {
-        var (path, tempPath) = await WriteTempAsync(name, value, cancellationToken).ConfigureAwait(false);
+        var (path, tempPath, _) = await WriteTempAsync(name, value, cancellationToken).ConfigureAwait(false);
+        await MoveIntoPlaceAsync(tempPath, path, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<string?> TrySetIfVersionAsync<T>(string name, T value, string? version, CancellationToken cancellationToken = default)
+    {
+        await _versionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await TrySetIfVersionLockedAsync(name, value, version, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _versionGate.Release();
+        }
+    }
+
+    private async Task<string?> TrySetIfVersionLockedAsync<T>(string name, T value, string? version, CancellationToken cancellationToken)
+    {
+        if (version is not null && !await CurrentVersionIsAsync(name, version, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var (path, tempPath, newVersion) = await WriteTempAsync(name, value, cancellationToken).ConfigureAwait(false);
+        await MoveIntoPlaceAsync(tempPath, path, cancellationToken).ConfigureAwait(false);
+        return newVersion;
+    }
+
+    /// <summary>True when the file exists and its bytes hash to <paramref name="version"/>; a missing file is not that version.</summary>
+    private async Task<bool> CurrentVersionIsAsync(string name, string version, CancellationToken cancellationToken) =>
+        await ReadBytesAsync(name, cancellationToken).ConfigureAwait(false) is { } current && VersionOf(current) == version;
+
+    public async Task<bool> TrySetIfNotExistsAsync<T>(string name, T value, CancellationToken cancellationToken = default)
+    {
+        var (path, tempPath, _) = await WriteTempAsync(name, value, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (_moveLock)
+            {
+                File.Move(tempPath, path, overwrite: false);   // refuses when the destination exists, which is what makes two racing creators unable to both succeed
+            }
+
+            return true;
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            File.Delete(tempPath);
+            return false;
+        }
+    }
+
+    /// <summary>Writes the value to a uniquely named temp file next to its destination, so the final move is the only moment the document changes. Returns the version of the bytes written.</summary>
+    private async Task<(string Path, string TempPath, string Version)> WriteTempAsync<T>(string name, T value, CancellationToken cancellationToken)
+    {
+        var path = PathFor(name);
+        Directory.CreateDirectory(_folder);   // the folder may have been removed since construction (a cleared cache, a restored backup)
+        var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, SerializerOptions);
+        await File.WriteAllBytesAsync(tempPath, bytes, cancellationToken).ConfigureAwait(false);
+        return (path, tempPath, VersionOf(bytes));
+    }
+
+    private async Task MoveIntoPlaceAsync(string tempPath, string path, CancellationToken cancellationToken)
+    {
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -83,34 +174,29 @@ public sealed class FileDocumentStore : IDocumentStore
         }
     }
 
-    public async Task<bool> TrySetIfNotExistsAsync<T>(string name, T value, CancellationToken cancellationToken = default)
+    /// <summary>The file's bytes, or null when there is no file; the same retry GetAsync makes while a save renames a file into place.</summary>
+    private async Task<byte[]?> ReadBytesAsync(string name, CancellationToken cancellationToken)
     {
-        var (path, tempPath) = await WriteTempAsync(name, value, cancellationToken).ConfigureAwait(false);
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            lock (_moveLock)
+            try
             {
-                File.Move(tempPath, path, overwrite: false);   // refuses when the destination exists, which is what makes two racing creators unable to both succeed
+                return await File.ReadAllBytesAsync(PathFor(name), cancellationToken).ConfigureAwait(false);
             }
-
-            return true;
-        }
-        catch (IOException) when (File.Exists(path))
-        {
-            File.Delete(tempPath);
-            return false;
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < ReadRetries)
+            {
+                // A save renames a file into place at this moment; Windows can briefly refuse readers.
+                await Task.Delay(10 * (attempt + 1), cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
-    /// <summary>Writes the value to a uniquely named temp file next to its destination, so the final move is the only moment the document changes.</summary>
-    private async Task<(string Path, string TempPath)> WriteTempAsync<T>(string name, T value, CancellationToken cancellationToken)
-    {
-        var path = PathFor(name);
-        Directory.CreateDirectory(_folder);   // the folder may have been removed since construction (a cleared cache, a restored backup)
-        var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        await File.WriteAllTextAsync(tempPath, JsonSerializer.Serialize(value, SerializerOptions), cancellationToken).ConfigureAwait(false);
-        return (path, tempPath);
-    }
+    /// <summary>The version of a file: the lowercase hex SHA-256 of its bytes.</summary>
+    private static string VersionOf(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
 
     public Task<bool> DeleteAsync(string name, CancellationToken cancellationToken = default) => FileOps.DeleteAsync(PathFor(name));
