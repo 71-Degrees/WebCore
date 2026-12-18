@@ -4,14 +4,16 @@
  * ---------------------------------------------------------------------------
  */
 
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using WebCore.Storage;
 using WebCore.Storage.Blob;
 
 namespace WebCore.Hosting.Storage;
 
-/// <summary>One kind of stored data: its blob container, the setting that moves its local folder, and that folder's default name under <c>App_Data</c>. An app lists its own specs in one place.</summary>
-public sealed record StoreSpec(string Container, string FolderSetting, string DefaultFolder);
+/// <summary>One kind of stored data: its blob container, the setting that moves its local folder, and that folder's default name under <c>App_Data</c>. An app lists its own specs in one place.
+/// <paramref name="Json"/> is the JSON rules this store reads and writes with; null keeps the store's own.</summary>
+public sealed record StoreSpec(string Container, string FolderSetting, string DefaultFolder, JsonSerializerOptions? Json = null);
 
 /// <summary>
 /// Where the app keeps its data: blob storage in production, a folder under <c>App_Data</c> everywhere else - decided once here, so no repository registration has to know which.
@@ -45,7 +47,7 @@ public sealed class StorageBackend(IConfiguration configuration, string contentR
     }
 
     /// <summary>JSON documents for this kind of data, in a blob container or a local folder.</summary>
-    public IDocumentStore Documents(StoreSpec spec) => UseBlob ? new BlobJsonStore(BlobConnectionString!, spec.Container) : new FileDocumentStore(LocalFolder(spec));
+    public IDocumentStore Documents(StoreSpec spec) => UseBlob ? new BlobJsonStore(BlobConnectionString!, spec.Container, spec.Json) : new FileDocumentStore(LocalFolder(spec), spec.Json);
 
     /// <summary>Raw files (logos, crops, clips) for this kind of data, in a blob container or a local folder.</summary>
     public IBinaryStore Files(StoreSpec spec) => UseBlob ? new BlobJsonStore(BlobConnectionString!, spec.Container) : new FileBinaryStore(LocalFolder(spec));

@@ -27,7 +27,8 @@ namespace WebCore.Storage.Blob;
 /// </summary>
 public class BlobJsonStore : IDocumentStore, IBinaryStore, IVersionedDocumentStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
+    /// <summary>The JSON rules a store uses when the caller passes none.</summary>
+    private static readonly JsonSerializerOptions DefaultSerializerOptions = new()
     {
         WriteIndented = true,
     };
@@ -36,14 +37,16 @@ public class BlobJsonStore : IDocumentStore, IBinaryStore, IVersionedDocumentSto
     private const int ParallelReads = 16;
 
     private readonly BlobContainerClient _container;
+    private readonly JsonSerializerOptions _json;
     private readonly object _ensureLock = new();
     private Task? _ensure;
 
-    public BlobJsonStore(string connectionString, string containerName)
+    public BlobJsonStore(string connectionString, string containerName, JsonSerializerOptions? json = null)
     {
         // No storage call here: the container is created the first time something has to write to it or list it (reads and deletes on a missing
         // container already answer "not there"). Creating every store's container at construction cost ~100 ms each, blocking a thread, on every restart.
         _container = new BlobContainerClient(connectionString, containerName);
+        _json = json ?? DefaultSerializerOptions;
     }
 
     private async Task EnsureContainerAsync(CancellationToken cancellationToken)
@@ -86,7 +89,7 @@ public class BlobJsonStore : IDocumentStore, IBinaryStore, IVersionedDocumentSto
         try
         {
             var response = await blob.DownloadContentAsync(cancellationToken).ConfigureAwait(false);
-            var value = response.Value.Content.ToObjectFromJson<T>(SerializerOptions);
+            var value = response.Value.Content.ToObjectFromJson<T>(_json);
             return value is null ? null : new VersionedDocument<T>(value, response.Value.Details.ETag.ToString());
         }
         catch (RequestFailedException ex) when (ex.Status == 404)
@@ -256,6 +259,6 @@ public class BlobJsonStore : IDocumentStore, IBinaryStore, IVersionedDocumentSto
         return await blob.UploadAsync(stream, new BlobUploadOptions { Conditions = conditions }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static byte[] SerializeToBytes<T>(T value) =>
-        Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, SerializerOptions));
+    private byte[] SerializeToBytes<T>(T value) =>
+        Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, _json));
 }

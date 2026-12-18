@@ -16,12 +16,13 @@ namespace WebCore.Storage;
 /// </summary>
 public sealed class FileDocumentStore : IDocumentStore, IVersionedDocumentStore, IDisposable
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
+    private static readonly JsonSerializerOptions DefaultSerializerOptions = new()
     {
         WriteIndented = true,
     };
 
     private readonly string _folder;
+    private readonly JsonSerializerOptions _json;
     private const int ReadRetries = 3;
     private const int WriteRetries = 8;
 
@@ -30,9 +31,10 @@ public sealed class FileDocumentStore : IDocumentStore, IVersionedDocumentStore,
     // Serializes the conditional writes, so the compare of a version and the move that follows it cannot interleave with another conditional write.
     private readonly SemaphoreSlim _versionGate = new(1, 1);
 
-    public FileDocumentStore(string folder)
+    public FileDocumentStore(string folder, JsonSerializerOptions? json = null)
     {
         _folder = folder;
+        _json = json ?? DefaultSerializerOptions;
         Directory.CreateDirectory(_folder);
     }
 
@@ -44,7 +46,7 @@ public sealed class FileDocumentStore : IDocumentStore, IVersionedDocumentStore,
             try
             {
                 await using var stream = File.OpenRead(path);
-                return await JsonSerializer.DeserializeAsync<T>(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+                return await JsonSerializer.DeserializeAsync<T>(stream, _json, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -79,7 +81,7 @@ public sealed class FileDocumentStore : IDocumentStore, IVersionedDocumentStore,
 
         try
         {
-            return JsonSerializer.Deserialize<T>(bytes) is { } value ? new VersionedDocument<T>(value, VersionOf(bytes)) : null;
+            return JsonSerializer.Deserialize<T>(bytes, _json) is { } value ? new VersionedDocument<T>(value, VersionOf(bytes)) : null;
         }
         catch (JsonException)
         {
@@ -148,7 +150,7 @@ public sealed class FileDocumentStore : IDocumentStore, IVersionedDocumentStore,
         var path = PathFor(name);
         Directory.CreateDirectory(_folder);   // the folder may have been removed since construction (a cleared cache, a restored backup)
         var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, SerializerOptions);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, _json);
         await File.WriteAllBytesAsync(tempPath, bytes, cancellationToken).ConfigureAwait(false);
         return (path, tempPath, VersionOf(bytes));
     }
