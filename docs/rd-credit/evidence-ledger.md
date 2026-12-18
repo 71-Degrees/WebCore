@@ -1,5 +1,7 @@
 # R&D evidence ledger - WebCore (WebCore repo)
 
+> **Moved 2026-12-18; this copy is switched off.** It is no longer refreshed and is kept as it stood on 2026-12-12. The live ledger is in claude-config at `rd-evidence/WebCore/evidence-ledger.md`, refreshed nightly by `RdEvidence nightly` (claude-config `tools/RdEvidence`). Fill the Component and R&D relevance columns there.
+
 Generated 2026-12-12 by tools/RdLedger from `git log`. Regenerate; do not hand-edit the metrics. The full table has a blank `Component` and `R&D relevance` column for the owner or CPA to fill.
 
 ## Activity metrics
