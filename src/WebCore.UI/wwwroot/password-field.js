@@ -58,7 +58,7 @@
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest(TOGGLE);
     const field = button && fieldOf(button);
-    if (field) setVisible(field, field.querySelector(INPUT).type === 'password');
+    if (field) setVisible(field, /** @type {HTMLInputElement} */ (field.querySelector(INPUT)).type === 'password');
   });
 
   document.addEventListener('keydown', onKey, true);
