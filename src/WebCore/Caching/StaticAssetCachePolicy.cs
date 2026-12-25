@@ -10,7 +10,7 @@ namespace WebCore.Caching;
 
 /// <summary>
 /// The browser-cache policy for every kind of file the site serves from wwwroot. A stylesheet or script whose address carries a content hash
-/// (<c>?v=...</c>, see StaticAssetVersion) can never change under that address, so it is kept for a year; fonts and images change rarely and are kept for a month.
+/// (<c>?v=...</c>, see StaticAssetVersion) can never change under that address, so it is kept for a year; fonts, images and fixed sounds (.wav) change rarely and are kept for a month.
 /// A file type with no policy here (and no entry in <see cref="Exempt"/>) fails the guard test, so a new kind of static file cannot ship without a decision.
 /// </summary>
 public static class StaticAssetCachePolicy
@@ -19,7 +19,7 @@ public static class StaticAssetCachePolicy
     public const string Month = "public, max-age=2592000";
 
     private static readonly HashSet<string> HashedTypes = new(StringComparer.OrdinalIgnoreCase) { ".css", ".js" };
-    private static readonly HashSet<string> RarelyChangingTypes = new(StringComparer.OrdinalIgnoreCase) { ".woff2", ".woff", ".png", ".jpg", ".jpeg", ".svg", ".ico", ".webp" };
+    private static readonly HashSet<string> RarelyChangingTypes = new(StringComparer.OrdinalIgnoreCase) { ".woff2", ".woff", ".png", ".jpg", ".jpeg", ".svg", ".ico", ".webp", ".wav" };
 
     // Frozen, not a plain dictionary behind a read-only type: a cast to IDictionary must not be able to change the process-wide policy.
     /// <summary>File types deliberately left with only an ETag (revalidated each time), and why.</summary>
