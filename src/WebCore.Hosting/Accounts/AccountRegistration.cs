@@ -111,6 +111,8 @@ public static class AccountRegistration
             MaxPerDay: config.GetValue("AccountEmail:MaxPerDay", AccountEmailService.DefaultMaxPerDay))
         {
             ClearUnverifiedPassword = options.ClearUnverifiedPassword,
+            LockConfirmedEmail = options.LockConfirmedEmail,
+            MaxPerConnectionPerHour = options.MaxCodesPerConnectionPerHour * Math.Max(1, options.AttemptScale),
             OnConfirmationRequested = options.OnConfirmationRequested,
         };
     }

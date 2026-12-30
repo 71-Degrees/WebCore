@@ -159,7 +159,7 @@ public static class AccountEndpoints
             return limited;
         }
 
-        var result = await accountEmail.RequestSignInCodeAsync(tail.Email, CodeClient.KeyFor(http, options));
+        var result = await accountEmail.RequestSignInCodeAsync(tail.Email, CodeClient.KeyFor(http, options), CodeClient.ConnectionOf(http));
         return result.Status == EmailRequestStatus.Sent
             ? Results.Redirect(options.LoginPath + "?step=code" + tail.Common + DevCode(result))
             : Results.Redirect(options.LoginPath + "?codeError=" + Code(result.Status) + tail.Common);
@@ -212,7 +212,7 @@ public static class AccountEndpoints
         var options = bundle.Options;
         var form = await http.Request.ReadFormAsync();
         var email = form["email"].ToString().Trim();
-        var result = await accountEmail.RequestEmailConfirmationAsync(AccountClaims.UserIdOf(http.User), email);
+        var result = await accountEmail.RequestEmailConfirmationAsync(AccountClaims.UserIdOf(http.User), email, CodeClient.ConnectionOf(http));
         var common = bundle.FormMemory.QueryPart(http, email);
         return result.Status == EmailRequestStatus.Sent
             ? Results.Redirect(options.AccountPath + "?step=code" + common + DevCode(result))
@@ -303,6 +303,9 @@ public sealed class AccountServicesBundle(
 /// <summary>The cookie that binds an emailed code to the browser that asked for it (set on first use, for an hour).</summary>
 internal static class CodeClient
 {
+    /// <summary>The address the request came from, counted by the per-connection code limit (null when the server does not know it).</summary>
+    public static string? ConnectionOf(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();
+
     public static string KeyFor(HttpContext http, AccountOptions options)
     {
         var clientKey = http.Request.Cookies[options.CodeClientCookieName];

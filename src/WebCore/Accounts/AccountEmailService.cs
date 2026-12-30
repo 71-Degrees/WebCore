@@ -28,6 +28,9 @@ public enum EmailRequestStatus
 
     /// <summary>The mail provider refused or timed out; nothing was sent and the code was discarded.</summary>
     SendFailed,
+
+    /// <summary>The account's email is already confirmed and the request names another address (<see cref="AccountEmailOptions.LockConfirmedEmail"/>).</summary>
+    EmailLocked,
 }
 
 public enum CodeCheckStatus
@@ -46,6 +49,9 @@ public enum CodeCheckStatus
     /// <summary>The account is an Admin (or another role the app requires a password for) and has a password, so it must sign in with it - an emailed code
     /// alone is not enough to open an account that can manage other accounts.</summary>
     UsePassword,
+
+    /// <summary>The account's email is already confirmed and the code was for another address (<see cref="AccountEmailOptions.LockConfirmedEmail"/>).</summary>
+    EmailLocked,
 }
 
 /// <param name="DevCode">Only set when the service was told to expose codes (local development with
@@ -72,6 +78,13 @@ public sealed record AccountEmailOptions(
     /// registered it may not own it). False, the default, keeps the password.</summary>
     public bool ClearUnverifiedPassword { get; init; }
 
+    /// <summary>True: an account whose email is confirmed may not move to another address through the confirm-email code; re-confirming its own address
+    /// stays allowed, and an unconfirmed account may still correct a mistyped one. False, the default, lets a signed-in account change its address.</summary>
+    public bool LockConfirmedEmail { get; init; }
+
+    /// <summary>At most this many emailed codes an hour for one connection address (codes asked for, not guesses). 0, the default, sets no such limit.</summary>
+    public int MaxPerConnectionPerHour { get; init; }
+
     /// <summary>Called with the account and the answer each time a confirmation code is sent or fails to send, so the app can record it on the account. The
     /// hook changes the app's own fields and WebCore saves them. A throwing hook never fails the request. Null, the default, records nothing.</summary>
     public Action<User, EmailRequestStatus>? OnConfirmationRequested { get; init; }
@@ -80,7 +93,7 @@ public sealed record AccountEmailOptions(
 /// <summary>
 /// Email is how an account proves its address. Confirming a six-digit code either signs into the account for that
 /// address (creating it the first time, with no password) or, for an account that is already signed in, confirms - or
-/// changes - its email. A code is single-use, expires after ten minutes, allows five wrong guesses and is only ever
+/// (unless the app locks confirmed emails) changes - its email. A code is single-use, expires after ten minutes, allows five wrong guesses and is only ever
 /// kept as a salted hash. Sending is rate-limited per address, per browser and overall, so the mail account can
 /// neither be abused nor used up.
 /// </summary>
@@ -140,6 +153,8 @@ public sealed class AccountEmailService : IDisposable
     private readonly bool _deliveryConfigured;
     private readonly bool _exposeCode;
     private readonly bool _clearUnverifiedPassword;
+    private readonly bool _lockConfirmedEmail;
+    private readonly int _maxPerConnectionPerHour;
     private readonly Action<User, EmailRequestStatus>? _onConfirmationRequested;
     private readonly Func<DateTimeOffset> _now;
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
@@ -151,6 +166,9 @@ public sealed class AccountEmailService : IDisposable
 
     // One account per email, so the check-then-write of a confirmation must not interleave with another one.
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+    // Who asked for a code: the browser key (or the account, for a signed-in request) and the connection address when the request came over HTTP.
+    private sealed record Requester(string ClientKey, string? Connection);
 
     public AccountEmailService(
         IUserRepository users,
@@ -169,6 +187,7 @@ public sealed class AccountEmailService : IDisposable
         _deliveryConfigured = options.DeliveryConfigured;
         _exposeCode = options.ExposeCodeForDevelopment;
         _clearUnverifiedPassword = options.ClearUnverifiedPassword;
+        _lockConfirmedEmail = options.LockConfirmedEmail;
         _onConfirmationRequested = options.OnConfirmationRequested;
         _now = now ?? TimeProvider.System.GetUtcNow;
         _onSendFailure = onSendFailure;
@@ -176,7 +195,9 @@ public sealed class AccountEmailService : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPerClientPerHour, 1, nameof(AccountEmailOptions.MaxPerClientPerHour));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPerHour, 1, nameof(AccountEmailOptions.MaxPerHour));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxPerDay, 1, nameof(AccountEmailOptions.MaxPerDay));
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxPerConnectionPerHour, nameof(AccountEmailOptions.MaxPerConnectionPerHour));
         _maxPerClientPerHour = options.MaxPerClientPerHour;
+        _maxPerConnectionPerHour = options.MaxPerConnectionPerHour;
         _hourlyCap = new SlidingWindowRateLimiter(options.MaxPerHour, TimeSpan.FromHours(1));
         _dailyCap = new SlidingWindowRateLimiter(options.MaxPerDay, TimeSpan.FromDays(1));
     }
@@ -203,13 +224,14 @@ public sealed class AccountEmailService : IDisposable
     public static string MaskEmail(string email) => EmailMask.Mask(email);
 
     /// <summary>Signing in by code, step one: sends a code to the address.
-    /// <paramref name="clientKey"/> identifies the requesting browser and must be the same one used to confirm.</summary>
-    public Task<EmailRequestResult> RequestSignInCodeAsync(string? rawEmail, string clientKey, CancellationToken cancellationToken = default)
+    /// <paramref name="clientKey"/> identifies the requesting browser and must be the same one used to confirm. <paramref name="connection"/> is the
+    /// requesting connection address, counted by <see cref="AccountEmailOptions.MaxPerConnectionPerHour"/> (null when the request did not come over HTTP).</summary>
+    public Task<EmailRequestResult> RequestSignInCodeAsync(string? rawEmail, string clientKey, string? connection = null, CancellationToken cancellationToken = default)
     {
         var email = NormalizeEmail(rawEmail);
         return email is null || string.IsNullOrWhiteSpace(clientKey)
             ? Task.FromResult(new EmailRequestResult(EmailRequestStatus.InvalidEmail))
-            : SendCodeAsync("signin|" + Hash(email) + "|" + clientKey, email, "sign in to", _brand, clientKey, cancellationToken);
+            : SendCodeAsync("signin|" + Hash(email) + "|" + clientKey, email, "sign in to", _brand, new Requester(clientKey, connection), cancellationToken);
     }
 
     /// <summary>Step two: the code from the email. Returns the account for that address - created, without a password,
@@ -280,7 +302,7 @@ public sealed class AccountEmailService : IDisposable
 
     /// <summary>Forgot password, step one: a code goes to the address if an account uses it. The answer is the same (Sent) whether
     /// or not one does, so this can't be used to find out who is registered.</summary>
-    public async Task<EmailRequestResult> RequestPasswordResetAsync(string? rawEmail, string clientKey, CancellationToken cancellationToken = default)
+    public async Task<EmailRequestResult> RequestPasswordResetAsync(string? rawEmail, string clientKey, string? connection = null, CancellationToken cancellationToken = default)
     {
         var email = NormalizeEmail(rawEmail);
         if (email is null || string.IsNullOrWhiteSpace(clientKey))
@@ -288,25 +310,25 @@ public sealed class AccountEmailService : IDisposable
             return new EmailRequestResult(EmailRequestStatus.InvalidEmail);
         }
 
+        var requester = new Requester(clientKey, connection);
         if (await _users.GetByEmailAsync(email, cancellationToken).ConfigureAwait(false) is null)
         {
-            return UnknownAddressReset(email, clientKey);
+            return UnknownAddressReset(email, requester);
         }
 
-        return await SendCodeAsync("reset|" + Hash(email) + "|" + clientKey, email, "reset your password for", _brand, clientKey, cancellationToken).ConfigureAwait(false);
+        return await SendCodeAsync("reset|" + Hash(email) + "|" + clientKey, email, "reset your password for", _brand, requester, cancellationToken).ConfigureAwait(false);
     }
 
-    // An address with no account spends the same per-address and per-browser limits a real one does, so the limits never show which addresses are
-    // registered, and it gets the same answer. Nothing is sent and the mail ceilings are not spent.
-    private EmailRequestResult UnknownAddressReset(string email, string clientKey)
+    // An address with no account spends the same per-address, per-browser and per-connection limits a real one does, so the limits never show which
+    // addresses are registered, and it gets the same answer. Nothing is sent and the mail ceilings are not spent.
+    private EmailRequestResult UnknownAddressReset(string email, Requester requester)
     {
         if (!CodesAvailable)
         {
             return new EmailRequestResult(EmailRequestStatus.Unavailable);
         }
 
-        var allowed = TryAcquire("email|" + email) && TryAcquire("client|" + clientKey, _maxPerClientPerHour);
-        return new EmailRequestResult(allowed ? EmailRequestStatus.Sent : EmailRequestStatus.RateLimited);
+        return new EmailRequestResult(WithinOwnLimits(email, requester) ? EmailRequestStatus.Sent : EmailRequestStatus.RateLimited);
     }
 
     /// <summary>Step two: checks the code from the email and returns the account it proves. The caller sets the new password with
@@ -338,9 +360,9 @@ public sealed class AccountEmailService : IDisposable
     }
 
     /// <summary>For a signed-in account: a code goes to <paramref name="rawEmail"/> - its current address to confirm it, or a
-    /// new one to change it. The answer is the same whether or not another account already uses the address; that
+    /// new one to change it (unless the app locks confirmed emails). The answer is the same whether or not another account already uses the address; that
     /// is only reported at confirmation, to someone who holds the code.</summary>
-    public async Task<EmailRequestResult> RequestEmailConfirmationAsync(string? userId, string? rawEmail, CancellationToken cancellationToken = default)
+    public async Task<EmailRequestResult> RequestEmailConfirmationAsync(string? userId, string? rawEmail, string? connection = null, CancellationToken cancellationToken = default)
     {
         var email = NormalizeEmail(rawEmail);
         if (email is null)
@@ -354,7 +376,14 @@ public sealed class AccountEmailService : IDisposable
             return new EmailRequestResult(EmailRequestStatus.NotSignedIn);
         }
 
-        var result = await SendCodeAsync("confirm|" + user.Id, email, "confirm your email for", user.DisplayName, "user|" + user.Id, cancellationToken).ConfigureAwait(false);
+        // Refused before any code is sent or any limit is spent: a confirmed account has no other address to move to.
+        if (MovesConfirmedEmail(user, email))
+        {
+            return new EmailRequestResult(EmailRequestStatus.EmailLocked);
+        }
+
+        var requester = new Requester("user|" + user.Id, connection);
+        var result = await SendCodeAsync("confirm|" + user.Id, email, "confirm your email for", user.DisplayName, requester, cancellationToken).ConfigureAwait(false);
         if (_onConfirmationRequested is { } record && result.Status is EmailRequestStatus.Sent or EmailRequestStatus.SendFailed)
         {
             await RecordConfirmationRequestAsync(user.Id, record, result.Status, cancellationToken).ConfigureAwait(false);
@@ -430,6 +459,12 @@ public sealed class AccountEmailService : IDisposable
                 return new AccountCodeResult(CodeCheckStatus.NotSignedIn);
             }
 
+            // Checked on the account as it is now: a code asked for before the account was confirmed must not move it afterwards.
+            if (MovesConfirmedEmail(user, pending!.Email))
+            {
+                return new AccountCodeResult(CodeCheckStatus.EmailLocked);
+            }
+
             user.EmailVerifiedAt = _now();
             if (string.Equals(user.Email, pending!.Email, StringComparison.Ordinal))
             {
@@ -455,22 +490,26 @@ public sealed class AccountEmailService : IDisposable
         }
     }
 
+    // With confirmed emails locked, an account whose address is proven may only re-confirm that same address, never move to another.
+    private bool MovesConfirmedEmail(User user, string address) =>
+        _lockConfirmedEmail && user.EmailVerifiedAt is not null && !string.Equals(user.Email, address, StringComparison.Ordinal);
+
     private static string DefaultDisplayName(string email)
     {
         var local = email[..email.IndexOf('@')];
         return local.Length > DisplayNames.MaxLength ? local[..DisplayNames.MaxLength] : local;
     }
 
-    private async Task<EmailRequestResult> SendCodeAsync(string pendingKey, string email, string what, string label, string clientKey, CancellationToken cancellationToken)
+    private async Task<EmailRequestResult> SendCodeAsync(string pendingKey, string email, string what, string label, Requester requester, CancellationToken cancellationToken)
     {
         if (!CodesAvailable)
         {
             return new EmailRequestResult(EmailRequestStatus.Unavailable);
         }
 
-        // Per-address and per-browser limits first (they protect other people's inboxes); then the ceilings that
+        // Per-address, per-browser and per-connection limits first (they protect other people's inboxes); then the ceilings that
         // protect the mail account. Global counters are only spent by requests that get all the way through.
-        if (!TryAcquire("email|" + email) || !TryAcquire("client|" + clientKey, _maxPerClientPerHour))
+        if (!WithinOwnLimits(email, requester))
         {
             return new EmailRequestResult(EmailRequestStatus.RateLimited);
         }
@@ -546,6 +585,14 @@ public sealed class AccountEmailService : IDisposable
             ? (CodeCheckStatus.Confirmed, pending)
             : (CodeCheckStatus.Expired, null);
     }
+
+    // The limits every code request spends before the mail ceilings, shared by a real address and an unknown one so they answer alike. The connection
+    // limit is keyed by the account or browser when no connection is known (a signed-in page on the server), so that case still has a limit.
+    private bool WithinOwnLimits(string email, Requester requester) =>
+        TryAcquire("email|" + email)
+        && TryAcquire("client|" + requester.ClientKey, _maxPerClientPerHour)
+        && (_maxPerConnectionPerHour <= 0
+            || TryAcquire("connection|" + (requester.Connection ?? requester.ClientKey), _maxPerConnectionPerHour));
 
     private bool TryAcquire(string key, int max = MaxRequestsPerHour) => _limiters.TryAcquire(key, max, _now());
 

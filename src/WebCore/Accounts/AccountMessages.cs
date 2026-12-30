@@ -30,6 +30,7 @@ public static class AccountMessages
         "toomanyattempts" => "Too many wrong tries. Ask for a new code.",
         "emailinuse" => "That email already belongs to another account.",
         "notsignedin" => "Please sign in again.",
+        "emaillocked" => "Your email is already confirmed, so it can't be changed here.",
         _ => "That code has expired. Ask for a new one.",
     };
 }

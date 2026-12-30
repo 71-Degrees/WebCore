@@ -29,7 +29,7 @@ internal static class PasswordEndpoints
             return limited;
         }
 
-        var result = await accountEmail.RequestPasswordResetAsync(email, CodeClient.KeyFor(http, options));
+        var result = await accountEmail.RequestPasswordResetAsync(email, CodeClient.KeyFor(http, options), CodeClient.ConnectionOf(http));
         return result.Status == EmailRequestStatus.Sent
             ? Results.Redirect(options.ForgotPasswordPath + "?step=code" + common + AccountEndpoints.DevCode(result))
             : Results.Redirect(options.ForgotPasswordPath + "?codeError=" + AccountEndpoints.Code(result.Status) + common);

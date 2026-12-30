@@ -77,6 +77,14 @@ public sealed class AccountOptions
     /// default, keeps it (see <see cref="AccountEmailOptions.ClearUnverifiedPassword"/>).</summary>
     public bool ClearUnverifiedPassword { get; set; }
 
+    /// <summary>True: an account whose email is confirmed may not move to another address through the confirm-email code (re-confirming its own address
+    /// stays allowed). False, the default, lets a signed-in account change its address (see <see cref="AccountEmailOptions.LockConfirmedEmail"/>).</summary>
+    public bool LockConfirmedEmail { get; set; }
+
+    /// <summary>At most this many emailed codes an hour for one connection address, counting codes asked for, not guesses. Multiplied by
+    /// <see cref="AttemptScale"/>. 0, the default, sets no such limit.</summary>
+    public int MaxCodesPerConnectionPerHour { get; set; }
+
     /// <summary>Called with the account and the answer each time a confirmation code is sent or fails to send, so the app can record it on the account.
     /// Null, the default, records nothing (see <see cref="AccountEmailOptions.OnConfirmationRequested"/>).</summary>
     public Action<User, EmailRequestStatus>? OnConfirmationRequested { get; set; }
