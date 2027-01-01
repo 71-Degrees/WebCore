@@ -1,6 +1,6 @@
 # Quality cheat sheet: write it right the first time
 
-One page, read before writing C# (and pasted into every brief to a helper). The quality tool enforces these at push; this is how to not meet it there.
+One page, read before writing C# or JavaScript (and pasted into every brief to a helper). The quality tool enforces these at push; this is how to not meet it there.
 Evidence: the rules that fire most are, in order, `LongMethod`, `EmptyCatch`, `Complexity`, `ManyParameters`, `BroadCatch`, `LongFile`, then `NonAsciiLiteral` and `DuplicateCode`.
 The limits: method 60 lines, 15 decision points, nesting 4, 7 parameters, file 700 lines, Razor `@code` 400 lines. They are guides, but never make something over its limit bigger.
 
@@ -47,6 +47,12 @@ The limits: method 60 lines, 15 decision points, nesting 4, 7 parameters, file 7
 ## Files (`LongFile` 700)
 
 - A file near 600 lines gets split by responsibility before you add to it (endpoint groups out of `Program.cs`, one class per file).
+
+## JavaScript (`eqeqeq`)
+
+- **Always `===` and `!==`, never `==` or `!=`, with no exception for null** (the owner, 2027-01-01). A loose comparison makes the next reader stop and work out whether the author meant it.
+- When null and undefined both count, say so: `price !== null && price !== undefined`, in a named function if it is asked twice (`isOnSale(id)`).
+- Third-party files are left as they came.
 
 ## Web assets (a different guard: `OperationsTests`)
 
